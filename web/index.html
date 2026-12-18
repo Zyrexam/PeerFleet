@@ -2,12 +2,18 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>web</title>
+    <meta name="theme-color" content="#0B0F0E" />
+    <meta
+      name="description"
+      content="PeerFleet sends files straight between browsers over an encrypted WebRTC channel. No upload, no account, verified by SHA-256."
+    />
+    <title>PeerFleet — Send files straight between browsers</title>
   </head>
   <body>
     <div id="app"></div>
+    <p id="announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

@@ -1,0 +1,133 @@
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--canvas);
+  border-bottom: 1px solid var(--line);
+}
+
+.header__inner {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 24px;
+  min-height: 68px;
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.wordmark__mark {
+  flex: none;
+  color: var(--accent);
+}
+
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  justify-self: end;
+}
+
+.site-nav a:not(.btn) {
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.site-nav a:not(.btn):hover {
+  color: var(--text);
+}
+
+.site-footer {
+  margin-top: auto;
+  border-top: 1px solid var(--line);
+  padding-block: 36px;
+}
+
+.footer__inner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px 40px;
+}
+
+.footer__tag {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.footer__meta {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.footer__browsers {
+  max-width: 44ch;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.page {
+  padding-block: clamp(40px, 6vw, 72px) clamp(56px, 8vw, 96px);
+}
+
+.view-head {
+  max-width: 720px;
+  margin-bottom: clamp(32px, 4vw, 48px);
+}
+
+.view-head h1 {
+  margin-bottom: 12px;
+  font-size: clamp(32px, 4.5vw, 44px);
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+
+.view-head p {
+  max-width: 62ch;
+  color: var(--muted);
+}
+
+@media (max-width: 720px) {
+  .header__inner {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      'brand cta'
+      'nav nav';
+    gap: 10px 16px;
+    padding-block: 12px;
+  }
+
+  .wordmark {
+    grid-area: brand;
+    justify-self: start;
+  }
+
+  .site-nav {
+    grid-area: nav;
+    justify-self: start;
+    gap: 20px;
+  }
+
+  .site-nav a:not(.btn) {
+    margin-block: -11px;
+    padding-block: 11px;
+  }
+
+  .header__cta {
+    grid-area: cta;
+    justify-self: end;
+  }
+}
