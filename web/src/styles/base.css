@@ -7,7 +7,29 @@
 html {
   -webkit-text-size-adjust: 100%;
   scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--instrument-raised) var(--canvas);
+  scrollbar-width: thin;
   overflow-x: clip;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--canvas);
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid var(--canvas);
+  border-radius: var(--radius-pill);
+  background: var(--instrument-raised);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--instrument-raised) 70%, var(--muted));
 }
 
 body {
@@ -17,6 +39,7 @@ body {
   background-image: radial-gradient(120% 90% at 0% 0%, var(--canvas-lit), transparent 62%);
   background-attachment: fixed;
   color: var(--text);
+  caret-color: var(--accent);
   font-family: var(--sans);
   font-size: 16px;
   line-height: 1.6;
