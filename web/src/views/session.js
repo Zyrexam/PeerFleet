@@ -50,18 +50,23 @@ function openSession() {
   if (existing && sessionRemaining(existing) > 0) {
     return { ...existing, joining: existing.role === 'guest' }
   }
-  return { ...startSession(), joining: false }
+  return { ...startSession(), joining: false, pending: true }
 }
 
 export function sessionView(variant = 'waiting') {
   const copy = COPY[variant] ?? COPY.waiting
   const isOpen = variant === 'waiting'
   const session = isOpen ? openSession() : getSession()
-  const code = session?.id ?? null
+  const pendingCode = session?.pending === true
+  const code = pendingCode ? null : session?.id ?? null
   const link = code ? inviteLink(code) : ''
   const initialLeft = session ? sessionRemaining(session) : 0
-  const safeCode = code ? escapeHtml(code) : 'No session'
-  const safeLink = link ? escapeHtml(link) : 'No invite link on this device'
+  const safeCode = pendingCode ? 'Connecting…' : code ? escapeHtml(code) : 'No session'
+  const safeLink = pendingCode
+    ? 'Waiting for the signaling server'
+    : link
+      ? escapeHtml(link)
+      : 'No invite link on this device'
 
   const qrLabel = code
     ? `QR placeholder for session ${escapeHtml(code)}. ${copy.qrState}.`
@@ -69,9 +74,10 @@ export function sessionView(variant = 'waiting') {
 
   const actions = isOpen
     ? `
-      <button class="btn btn--primary" type="button" data-action="copy">
+      <button class="btn btn--primary" type="button" data-action="copy"${pendingCode ? ' hidden' : ''}>
         ${icon('copy', 16)}<span data-copy-label>Copy invite link</span>
       </button>
+      <button class="btn btn--ghost" type="button" data-action="share" hidden>Share invite</button>
       <button class="btn btn--ghost" type="button" data-action="retry" hidden>Try again</button>
       <button class="btn btn--ghost" type="button" data-action="cancel">Cancel session</button>
     `
@@ -142,6 +148,10 @@ export function sessionView(variant = 'waiting') {
       let copyTimer = null
       let alive = true
       let expiresAt = null
+      let ttl = null
+      let issued = !pendingCode
+      let peerStateName = null
+      let pairingExpired = false
       let currentLink = link
       let client = null
       let peer = null
@@ -157,7 +167,27 @@ export function sessionView(variant = 'waiting') {
       const feedback = main.querySelector('#copy-status')
       const routeEl = main.querySelector('#session-route')
       const retryButton = main.querySelector('[data-action="retry"]')
+      const copyButton = main.querySelector('[data-action="copy"]')
+      const shareButton = main.querySelector('[data-action="share"]')
+      const canShare = typeof navigator.share === 'function'
       const isHost = session?.role !== 'guest'
+
+      const syncInvite = () => {
+        copyButton?.toggleAttribute('hidden', !issued)
+        shareButton?.toggleAttribute('hidden', !(issued && canShare))
+      }
+      syncInvite()
+
+      const setExpiry = (value) => {
+        expiresAt = value
+        ttl = Math.max(1000, value - Date.now())
+      }
+
+      const extend = () => {
+        if (ttl) expiresAt = Date.now() + ttl
+      }
+
+      const paired = () => peerStateName === 'connected' || peerStateName === 'paired'
 
       const setStatus = (label, tone = 'neutral') => {
         statusEl.innerHTML = chip(label, tone)
@@ -176,6 +206,7 @@ export function sessionView(variant = 'waiting') {
       }
 
       const peerState = (state) => {
+        peerStateName = state
         switch (state) {
           case 'connecting':
             setStatus('Connecting', 'warn')
@@ -205,8 +236,29 @@ export function sessionView(variant = 'waiting') {
 
       const connectPeer = () => {
         peer?.close()
-        peer = createPeer({ signaling: client, initiator: isHost, onState: peerState, onRoute: setRoute })
+        peer = createPeer({
+          signaling: {
+            signal(payload) {
+              extend()
+              client.signal(payload)
+            },
+          },
+          initiator: isHost,
+          onState: peerState,
+          onRoute: setRoute,
+        })
         peer.start()
+      }
+
+      const expirePairing = () => {
+        if (pairingExpired) return
+        pairingExpired = true
+        clock.textContent = '00:00'
+        setStatus('Pairing session expired', 'danger')
+        feedback.textContent =
+          'The pairing window closed. The connection between the two devices stays up, but no new device can pair.'
+        qrState.textContent = 'Expired'
+        announce('Pairing session expired')
       }
 
       const tick = () => {
@@ -216,18 +268,21 @@ export function sessionView(variant = 'waiting') {
             ? sessionRemaining(session)
             : 0
         clock.textContent = formatClock(left)
-        if (left <= 0 && isOpen) {
-          window.location.hash = '#/session/expired'
-        }
+        if (left > 0 || !isOpen || pairingExpired) return
+        if (paired()) expirePairing()
+        else window.location.hash = '#/session/expired'
       }
 
       if (isOpen) {
         client = createSignaling({
           onMessage(message) {
             if (!alive) return
+            if (message.type !== 'error') extend()
             switch (message.type) {
               case 'created':
-                expiresAt = message.expiresAt
+                setExpiry(message.expiresAt)
+                issued = true
+                syncInvite()
                 setCode(message.sessionId)
                 if (message.inviteUrl) {
                   currentLink = message.inviteUrl
@@ -246,7 +301,7 @@ export function sessionView(variant = 'waiting') {
                 tick()
                 break
               case 'joined':
-                expiresAt = message.expiresAt
+                setExpiry(message.expiresAt)
                 setCode(message.sessionId)
                 startSession(message.sessionId, 'guest')
                 qrState.textContent = 'You joined this session'
@@ -262,8 +317,10 @@ export function sessionView(variant = 'waiting') {
               case 'peer-left':
                 peer?.close()
                 peer = null
+                peerStateName = null
                 setStatus('Waiting for the other device', 'warn')
                 setRoute(null)
+                qrState.textContent = qrImage.hidden ? 'QR pending' : 'Scan to join'
                 retryButton?.setAttribute('hidden', '')
                 break
               case 'error':
@@ -272,7 +329,8 @@ export function sessionView(variant = 'waiting') {
                   return
                 }
                 if (message.code === 'expired' || message.code === 'not-found') {
-                  window.location.hash = '#/session/expired'
+                  if (paired()) expirePairing()
+                  else window.location.hash = '#/session/expired'
                   return
                 }
                 setStatus('Request rejected', 'danger')
@@ -282,7 +340,7 @@ export function sessionView(variant = 'waiting') {
           },
           onStatus(status) {
             if (!alive) return
-            if (status === 'lost' || status === 'closed') {
+            if ((status === 'lost' || status === 'closed') && !pairingExpired) {
               setStatus('Signaling server offline', 'danger')
               qrState.textContent = 'Server offline'
             }
@@ -300,7 +358,6 @@ export function sessionView(variant = 'waiting') {
         timer = window.setInterval(tick, 1000)
       }
 
-      const copyButton = main.querySelector('[data-action="copy"]')
       copyButton?.addEventListener('click', async () => {
         if (!currentLink) return
         const label = copyButton.querySelector('[data-copy-label]')
@@ -315,6 +372,18 @@ export function sessionView(variant = 'waiting') {
           label.textContent = 'Copy invite link'
           feedback.textContent = ''
         }, 2200)
+      })
+
+      shareButton?.addEventListener('click', async () => {
+        if (!currentLink) return
+        try {
+          await navigator.share({ title: 'PeerFleet', text: 'Join my PeerFleet session', url: currentLink })
+          feedback.textContent = 'Invite shared.'
+        } catch (error) {
+          if (error?.name !== 'AbortError') {
+            feedback.textContent = 'Could not open the share sheet. Copy the link instead.'
+          }
+        }
       })
 
       main.querySelector('[data-action="cancel"]')?.addEventListener('click', () => {
