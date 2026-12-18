@@ -1,5 +1,6 @@
-import { chip, copyText, escapeHtml, icon } from '../ui.js'
+import { announce, chip, copyText, escapeHtml, icon } from '../ui.js'
 import { createSignaling } from '../lib/signaling.js'
+import { createPeer } from '../lib/peer.js'
 import {
   clearSession,
   getSession,
@@ -71,6 +72,7 @@ export function sessionView(variant = 'waiting') {
       <button class="btn btn--primary" type="button" data-action="copy">
         ${icon('copy', 16)}<span data-copy-label>Copy invite link</span>
       </button>
+      <button class="btn btn--ghost" type="button" data-action="retry" hidden>Try again</button>
       <button class="btn btn--ghost" type="button" data-action="cancel">Cancel session</button>
     `
     : `
@@ -106,7 +108,7 @@ export function sessionView(variant = 'waiting') {
                 </div>
                 <div class="kv__row">
                   <dt>Status</dt>
-                  <dd><span id="session-status">${chip(copy.status[0], copy.status[1])}</span></dd>
+                  <dd><span id="session-status">${chip(copy.status[0], copy.status[1])}</span><span class="session__route" id="session-route"></span></dd>
                 </div>
               </dl>
               <div class="panel__actions">${actions}</div>
@@ -115,7 +117,7 @@ export function sessionView(variant = 'waiting') {
 
             <section class="qr" aria-labelledby="qr-title">
               <h2 class="visually-hidden" id="qr-title">Session QR code</h2>
-              <div class="qr__slot${isOpen ? '' : ' qr__slot--closed'}" role="img" aria-label="${qrLabel}">
+              <div class="qr__slot${isOpen ? '' : ' qr__slot--closed'}" id="qr-slot" role="img" aria-label="${qrLabel}">
                 <span class="qr__tick qr__tick--tl" aria-hidden="true"></span>
                 <span class="qr__tick qr__tick--tr" aria-hidden="true"></span>
                 <span class="qr__tick qr__tick--bl" aria-hidden="true"></span>
@@ -129,7 +131,7 @@ export function sessionView(variant = 'waiting') {
           </div>
           ${
             isOpen
-              ? `<p class="session__preview"><a href="#/transfer">Preview connected state</a>. <span>The WebRTC engine is not built yet, so the transfer screen runs on mock state.</span></p>`
+              ? `<p class="session__preview"><a href="#/transfer">Preview transfer screens</a>. <span>They run on mock state; following the link leaves this pairing session.</span></p>`
               : ''
           }
         </div>
@@ -142,6 +144,7 @@ export function sessionView(variant = 'waiting') {
       let expiresAt = null
       let currentLink = link
       let client = null
+      let peer = null
 
       const clock = main.querySelector('#countdown')
       const statusEl = main.querySelector('#session-status')
@@ -150,7 +153,11 @@ export function sessionView(variant = 'waiting') {
       const qrImage = main.querySelector('#qr-image')
       const qrCode = main.querySelector('#qr-code')
       const qrState = main.querySelector('#qr-state')
+      const qrSlot = main.querySelector('#qr-slot')
       const feedback = main.querySelector('#copy-status')
+      const routeEl = main.querySelector('#session-route')
+      const retryButton = main.querySelector('[data-action="retry"]')
+      const isHost = session?.role !== 'guest'
 
       const setStatus = (label, tone = 'neutral') => {
         statusEl.innerHTML = chip(label, tone)
@@ -161,6 +168,45 @@ export function sessionView(variant = 'waiting') {
         codeEl.textContent = id
         linkEl.textContent = currentLink
         qrCode.textContent = id
+        qrSlot?.setAttribute('aria-label', `QR code for session ${id}`)
+      }
+
+      const setRoute = (route) => {
+        routeEl.textContent = route === 'relay' ? 'Relay path' : route === 'direct' ? 'Direct path' : ''
+      }
+
+      const peerState = (state) => {
+        switch (state) {
+          case 'connecting':
+            setStatus('Connecting', 'warn')
+            break
+          case 'connected':
+            setStatus('Connected', 'ok')
+            break
+          case 'paired':
+            setStatus('Paired', 'ok')
+            qrState.textContent = 'Paired'
+            retryButton?.setAttribute('hidden', '')
+            announce('Paired with the other device')
+            break
+          case 'disconnected':
+            setStatus('Reconnecting', 'warn')
+            break
+          case 'failed':
+            setStatus('Connection failed', 'danger')
+            feedback.textContent =
+              'The peer connection could not be established. Check that both devices are online and try again.'
+            retryButton?.removeAttribute('hidden')
+            setRoute(null)
+            announce('Connection failed')
+            break
+        }
+      }
+
+      const connectPeer = () => {
+        peer?.close()
+        peer = createPeer({ signaling: client, initiator: isHost, onState: peerState, onRoute: setRoute })
+        peer.start()
       }
 
       const tick = () => {
@@ -192,6 +238,7 @@ export function sessionView(variant = 'waiting') {
                   qrImage.hidden = false
                   qrCode.hidden = true
                   qrState.textContent = 'Scan to join'
+                  qrSlot?.setAttribute('aria-label', 'QR code for the invite link')
                   const caption = main.querySelector('#qr-caption')
                   if (caption) caption.textContent = 'Scan with the other device, or open the invite link on it.'
                 }
@@ -204,12 +251,20 @@ export function sessionView(variant = 'waiting') {
                 startSession(message.sessionId, 'guest')
                 qrState.textContent = 'You joined this session'
                 tick()
+                connectPeer()
                 break
               case 'peer-joined':
-                setStatus('Connected', 'ok')
+                connectPeer()
+                break
+              case 'signal':
+                peer?.handleSignal(message.payload)
                 break
               case 'peer-left':
+                peer?.close()
+                peer = null
                 setStatus('Waiting for the other device', 'warn')
+                setRoute(null)
+                retryButton?.setAttribute('hidden', '')
                 break
               case 'error':
                 if (message.code === 'full') {
@@ -274,8 +329,16 @@ export function sessionView(variant = 'waiting') {
         window.location.hash = '#/session'
       })
 
+      retryButton?.addEventListener('click', () => {
+        retryButton.setAttribute('hidden', '')
+        feedback.textContent = ''
+        setStatus(isHost ? 'Connecting' : 'Waiting for the other device', 'warn')
+        connectPeer()
+      })
+
       return () => {
         alive = false
+        peer?.close()
         client?.close()
         window.clearInterval(timer)
         window.clearTimeout(copyTimer)

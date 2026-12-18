@@ -25,7 +25,7 @@ export function siteFooter() {
       <div class="container footer__inner">
         <div>
           <p class="footer__tag">Browser-only. Nothing to install.</p>
-          <p class="footer__meta">Interface preview. The WebRTC engine is not attached yet.</p>
+          <p class="footer__meta">Interface preview. Pairing is live; file transfer is still a mock.</p>
         </div>
         <p class="footer__browsers">
           Runs in Chrome, Edge, Firefox and Safari. iOS Safari is best effort.

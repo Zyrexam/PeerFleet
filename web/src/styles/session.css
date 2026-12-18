@@ -85,6 +85,13 @@
   font-size: 13px;
 }
 
+.session__route {
+  margin-left: 10px;
+  color: var(--instrument-muted);
+  font-size: 12px;
+  vertical-align: middle;
+}
+
 .qr {
   display: flex;
   flex-direction: column;
