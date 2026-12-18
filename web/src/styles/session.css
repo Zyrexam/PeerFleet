@@ -172,6 +172,13 @@
   font-size: 12px;
 }
 
+.qr__image {
+  width: 100%;
+  max-width: 180px;
+  height: auto;
+  border-radius: 4px;
+}
+
 .qr__caption {
   max-width: 36ch;
   color: var(--muted);

@@ -1,11 +1,12 @@
 import { chip, copyText, escapeHtml, icon } from '../ui.js'
+import { createSignaling } from '../lib/signaling.js'
 import {
   clearSession,
-  ensureSession,
   getSession,
   inviteLink,
   sessionRemaining,
   startSession,
+  takePendingJoin,
 } from '../state.js'
 
 const COPY = {
@@ -40,10 +41,21 @@ function formatClock(ms) {
   return `${minutes}:${seconds}`
 }
 
+function openSession() {
+  const pending = takePendingJoin()
+  if (pending) return { ...startSession(pending, 'guest'), joining: true }
+
+  const existing = getSession()
+  if (existing && sessionRemaining(existing) > 0) {
+    return { ...existing, joining: existing.role === 'guest' }
+  }
+  return { ...startSession(), joining: false }
+}
+
 export function sessionView(variant = 'waiting') {
   const copy = COPY[variant] ?? COPY.waiting
   const isOpen = variant === 'waiting'
-  const session = isOpen ? ensureSession() : getSession()
+  const session = isOpen ? openSession() : getSession()
   const code = session?.id ?? null
   const link = code ? inviteLink(code) : ''
   const initialLeft = session ? sessionRemaining(session) : 0
@@ -82,11 +94,11 @@ export function sessionView(variant = 'waiting') {
               <dl class="kv">
                 <div class="kv__row">
                   <dt>Code</dt>
-                  <dd><span class="code mono">${safeCode}</span></dd>
+                  <dd><span class="code mono" id="session-code">${safeCode}</span></dd>
                 </div>
                 <div class="kv__row">
                   <dt>Invite link</dt>
-                  <dd><span class="invite mono">${safeLink}</span></dd>
+                  <dd><span class="invite mono" id="session-link">${safeLink}</span></dd>
                 </div>
                 <div class="kv__row">
                   <dt>Time left</dt>
@@ -94,7 +106,7 @@ export function sessionView(variant = 'waiting') {
                 </div>
                 <div class="kv__row">
                   <dt>Status</dt>
-                  <dd>${chip(copy.status[0], copy.status[1])}</dd>
+                  <dd><span id="session-status">${chip(copy.status[0], copy.status[1])}</span></dd>
                 </div>
               </dl>
               <div class="panel__actions">${actions}</div>
@@ -108,10 +120,11 @@ export function sessionView(variant = 'waiting') {
                 <span class="qr__tick qr__tick--tr" aria-hidden="true"></span>
                 <span class="qr__tick qr__tick--bl" aria-hidden="true"></span>
                 <span class="qr__tick qr__tick--br" aria-hidden="true"></span>
-                <span class="qr__code mono">${safeCode}</span>
-                <span class="qr__state">${copy.qrState}</span>
+                <img class="qr__image" id="qr-image" alt="QR code for the invite link" hidden />
+                <span class="qr__code mono" id="qr-code">${safeCode}</span>
+                <span class="qr__state" id="qr-state">${copy.qrState}</span>
               </div>
-              <p class="qr__caption">${copy.qrCaption}</p>
+              <p class="qr__caption" id="qr-caption">${copy.qrCaption}</p>
             </section>
           </div>
           ${
@@ -126,31 +139,117 @@ export function sessionView(variant = 'waiting') {
       let timer = null
       let copyTimer = null
       let alive = true
+      let expiresAt = null
+      let currentLink = link
+      let client = null
 
       const clock = main.querySelector('#countdown')
+      const statusEl = main.querySelector('#session-status')
+      const codeEl = main.querySelector('#session-code')
+      const linkEl = main.querySelector('#session-link')
+      const qrImage = main.querySelector('#qr-image')
+      const qrCode = main.querySelector('#qr-code')
+      const qrState = main.querySelector('#qr-state')
       const feedback = main.querySelector('#copy-status')
 
+      const setStatus = (label, tone = 'neutral') => {
+        statusEl.innerHTML = chip(label, tone)
+      }
+
+      const setCode = (id) => {
+        currentLink = inviteLink(id)
+        codeEl.textContent = id
+        linkEl.textContent = currentLink
+        qrCode.textContent = id
+      }
+
       const tick = () => {
-        if (!session || !clock) return
-        const left = sessionRemaining(session)
+        const left = expiresAt
+          ? Math.max(0, expiresAt - Date.now())
+          : session
+            ? sessionRemaining(session)
+            : 0
         clock.textContent = formatClock(left)
         if (left <= 0 && isOpen) {
-          window.clearInterval(timer)
-          timer = null
           window.location.hash = '#/session/expired'
         }
       }
 
-      if (session && (isOpen || variant === 'full')) {
+      if (isOpen) {
+        client = createSignaling({
+          onMessage(message) {
+            if (!alive) return
+            switch (message.type) {
+              case 'created':
+                expiresAt = message.expiresAt
+                setCode(message.sessionId)
+                if (message.inviteUrl) {
+                  currentLink = message.inviteUrl
+                  linkEl.textContent = currentLink
+                }
+                if (message.qrDataUrl) {
+                  qrImage.src = message.qrDataUrl
+                  qrImage.hidden = false
+                  qrCode.hidden = true
+                  qrState.textContent = 'Scan to join'
+                  const caption = main.querySelector('#qr-caption')
+                  if (caption) caption.textContent = 'Scan with the other device, or open the invite link on it.'
+                }
+                startSession(message.sessionId)
+                tick()
+                break
+              case 'joined':
+                expiresAt = message.expiresAt
+                setCode(message.sessionId)
+                startSession(message.sessionId, 'guest')
+                qrState.textContent = 'You joined this session'
+                tick()
+                break
+              case 'peer-joined':
+                setStatus('Connected', 'ok')
+                break
+              case 'peer-left':
+                setStatus('Waiting for the other device', 'warn')
+                break
+              case 'error':
+                if (message.code === 'full') {
+                  window.location.hash = '#/session/full'
+                  return
+                }
+                if (message.code === 'expired' || message.code === 'not-found') {
+                  window.location.hash = '#/session/expired'
+                  return
+                }
+                setStatus('Request rejected', 'danger')
+                feedback.textContent = message.message || 'The server rejected that request.'
+                break
+            }
+          },
+          onStatus(status) {
+            if (!alive) return
+            if (status === 'lost' || status === 'closed') {
+              setStatus('Signaling server offline', 'danger')
+              qrState.textContent = 'Server offline'
+            }
+          },
+        })
+
+        client.connect()
+        if (session?.joining) client.join(session.id)
+        else client.create()
+
+        tick()
+        timer = window.setInterval(tick, 1000)
+      } else if (session && variant === 'full') {
         tick()
         timer = window.setInterval(tick, 1000)
       }
 
       const copyButton = main.querySelector('[data-action="copy"]')
       copyButton?.addEventListener('click', async () => {
-        if (!link) return
+        if (!currentLink) return
         const label = copyButton.querySelector('[data-copy-label]')
-        const copied = await copyText(link)
+        const copied = await copyText(currentLink)
         if (!alive) return
         label.textContent = copied ? 'Copied' : 'Copy failed'
         feedback.textContent = copied
@@ -164,6 +263,8 @@ export function sessionView(variant = 'waiting') {
       })
 
       main.querySelector('[data-action="cancel"]')?.addEventListener('click', () => {
+        client?.leave()
+        client?.close()
         clearSession()
         window.location.hash = '#/'
       })
@@ -175,6 +276,7 @@ export function sessionView(variant = 'waiting') {
 
       return () => {
         alive = false
+        client?.close()
         window.clearInterval(timer)
         window.clearTimeout(copyTimer)
       }

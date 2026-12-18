@@ -1,5 +1,5 @@
 import { escapeHtml, formatBytes, icon, parseInvite } from '../ui.js'
-import { readStats, startSession } from '../state.js'
+import { readStats, setPendingJoin } from '../state.js'
 
 const FAQ = [
   {
@@ -301,7 +301,7 @@ export function homeView() {
           return
         }
         clearError()
-        startSession(code)
+        setPendingJoin(code)
         window.location.hash = '#/session'
       })
 

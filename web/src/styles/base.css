@@ -85,6 +85,10 @@ svg {
   display: block;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 a {
   color: var(--text);
   text-decoration-color: var(--line-strong);

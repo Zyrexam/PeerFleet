@@ -20,6 +20,18 @@ export const transfer = {
   recorded: false,
 }
 
+let pendingJoin = null
+
+export function setPendingJoin(code) {
+  pendingJoin = code
+}
+
+export function takePendingJoin() {
+  const code = pendingJoin
+  pendingJoin = null
+  return code
+}
+
 function read(key, fallback) {
   try {
     const raw = localStorage.getItem(key)
@@ -57,8 +69,8 @@ export function getSession() {
   return session
 }
 
-export function startSession(id = newId()) {
-  const session = { id, startedAt: Date.now() }
+export function startSession(id = newId(), role = 'host') {
+  const session = { id, role, startedAt: Date.now() }
   write(SESSION_KEY, session)
   return session
 }
