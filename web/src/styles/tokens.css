@@ -23,22 +23,23 @@
 :root {
   color-scheme: dark;
 
-  --canvas: #0b0f0e;
-  --surface: #111715;
-  --surface-2: #16201c;
-  --line: #22302b;
-  --line-strong: #33463f;
+  --canvas: #0c100f;
+  --surface: #121715;
+  --surface-2: #171e1b;
+  --line: #222b27;
+  --line-strong: #33403a;
 
-  --text: #e9f0ec;
-  --muted: #95a79e;
-  --faint: #6c7f76;
+  --text: #ecefea;
+  --muted: #9aa79f;
+  --faint: #74847b;
 
-  --accent: #74e6c3;
+  --accent: #86e3c4;
+  --accent-hover: #9cebd4;
   --accent-ink: #06231b;
-  --accent-dim: rgba(116, 230, 195, 0.12);
+  --accent-dim: rgba(134, 227, 196, 0.12);
 
-  --danger: #ff8f7e;
-  --warn: #e8c46e;
+  --danger: #ff9a8a;
+  --warn: #e9c57a;
   --ok: var(--accent);
 
   --sans: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
@@ -46,9 +47,12 @@
 
   --container: 1120px;
   --gutter: 24px;
-  --section: clamp(72px, 9vw, 120px);
+  --section: clamp(80px, 10vw, 140px);
 
-  --radius-card: 10px;
+  --radius-card: 12px;
   --radius-control: 8px;
-  --radius-input: 6px;
+  --radius-input: 8px;
+
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --fast: 160ms;
 }

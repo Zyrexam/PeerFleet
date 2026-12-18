@@ -14,7 +14,6 @@ export function siteHeader() {
           <a href="#privacy">Privacy</a>
           <a href="#faq">FAQ</a>
         </nav>
-        <a class="btn btn--primary btn--sm header__cta" href="#/session">Start a transfer</a>
       </div>
     </header>
   `
@@ -29,7 +28,7 @@ export function siteFooter() {
           <p class="footer__meta">Interface preview. The WebRTC engine is not attached yet.</p>
         </div>
         <p class="footer__browsers">
-          Chrome · Edge · Firefox · Safari. iOS Safari is best effort.
+          Runs in Chrome, Edge, Firefox and Safari. iOS Safari is best effort.
         </p>
       </div>
     </footer>

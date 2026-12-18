@@ -187,7 +187,7 @@ function panelFor(state, offer) {
             <span class="offer__icon">${icon('file', 22)}</span>
             <div class="offer__body">
               <p class="offer__name">${name}</p>
-              <p class="offer__meta mono">${size} · ${type}</p>
+              <p class="offer__meta mono">${size}, ${type}</p>
             </div>
             ${sample ? chip('Sample offer', 'warn') : ''}
           </div>
@@ -235,7 +235,7 @@ function panelFor(state, offer) {
           <div class="dropzone" id="dropzone">
             <span class="dropzone__icon">${icon('upload', 24)}</span>
             <p class="dropzone__title">Drop a file here</p>
-            <p class="dropzone__hint">Any type · stays in this browser</p>
+            <p class="dropzone__hint">Any type. Stays in this browser.</p>
             <button class="btn btn--secondary" type="button" data-action="choose">Choose a file</button>
             <input id="file-input" type="file" hidden>
           </div>

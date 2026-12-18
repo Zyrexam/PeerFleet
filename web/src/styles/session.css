@@ -1,7 +1,8 @@
 .session-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr);
-  gap: clamp(24px, 4vw, 48px);
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 32px;
+  max-width: 880px;
   align-items: start;
 }
 
@@ -11,15 +12,15 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);
+  color: var(--text);
 }
 
 .panel__title {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
 }
 
 .kv {
@@ -64,6 +65,7 @@
 
 .countdown {
   font-size: 26px;
+  font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
   line-height: 1.2;
 }
@@ -71,7 +73,7 @@
 .panel__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   margin-top: 24px;
 }
 
@@ -94,11 +96,11 @@
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  max-width: 300px;
+  max-width: 260px;
   aspect-ratio: 1;
-  padding: 24px;
+  padding: 20px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-card);
   background: var(--surface);

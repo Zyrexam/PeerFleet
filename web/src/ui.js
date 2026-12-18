@@ -57,7 +57,7 @@ export function announce(message) {
 
 export function chip(label, tone = 'neutral') {
   const className = tone === 'neutral' ? 'chip' : `chip chip--${tone}`
-  return `<span class="${className}"><span class="chip__dot" aria-hidden="true"></span>${escapeHtml(label)}</span>`
+  return `<span class="${className}">${escapeHtml(label)}</span>`
 }
 
 export function icon(name, size = 20) {

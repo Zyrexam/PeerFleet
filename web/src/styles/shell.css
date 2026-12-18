@@ -2,22 +2,23 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  background: var(--canvas);
+  background: color-mix(in srgb, var(--canvas) 92%, transparent);
   border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(8px);
 }
 
 .header__inner {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr;
   align-items: center;
   gap: 24px;
-  min-height: 68px;
+  min-height: 64px;
 }
 
 .wordmark {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   color: var(--text);
   font-size: 16px;
   font-weight: 600;
@@ -102,11 +103,11 @@
 
 @media (max-width: 720px) {
   .header__inner {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr;
     grid-template-areas:
-      'brand cta'
-      'nav nav';
-    gap: 10px 16px;
+      'brand'
+      'nav';
+    gap: 4px 16px;
     padding-block: 12px;
   }
 
@@ -122,12 +123,7 @@
   }
 
   .site-nav a:not(.btn) {
-    margin-block: -11px;
-    padding-block: 11px;
-  }
-
-  .header__cta {
-    grid-area: cta;
-    justify-self: end;
+    margin-block: -12px;
+    padding-block: 12px;
   }
 }

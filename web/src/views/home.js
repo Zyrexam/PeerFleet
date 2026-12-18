@@ -12,7 +12,7 @@ const FAQ = [
   },
   {
     q: 'Which browsers are supported?',
-    a: 'Current Chrome, Edge, Firefox and Safari on desktop. iOS Safari works on a best-effort basis because the system can suspend a background tab and interrupt the connection.',
+    a: 'Current Chrome, Edge, Firefox and Safari on desktop and Android. iOS Safari works on a best-effort basis because the system can suspend a background tab and interrupt the connection.',
   },
   {
     q: 'Do I need an account?',
@@ -30,21 +30,18 @@ const FAQ = [
 
 const STEPS = [
   {
-    n: '01',
-    title: 'Open &amp; pair',
-    text: 'One device starts a session and shares the link or code. The other opens it, and the room holds exactly two peers for ten minutes.',
+    title: 'Open and pair',
+    text: 'One device starts a session and shares the link. The other opens it. The room holds two peers for ten minutes.',
     concern: 'Pairing',
   },
   {
-    n: '02',
-    title: 'Choose &amp; approve',
+    title: 'Choose and approve',
     text: 'The sender offers a file. The receiver sees its name, size and type, and nothing moves until they accept.',
     concern: 'Receiver approval',
   },
   {
-    n: '03',
-    title: 'Send &amp; verify',
-    text: 'Bytes cross the data channel in 64 KiB chunks. The receiver compares size and SHA-256 before calling it done.',
+    title: 'Send and verify',
+    text: 'The file crosses the data channel in 64 KiB chunks. The receiver checks size and SHA-256 before calling it done.',
     concern: 'Integrity',
   },
 ]
@@ -87,67 +84,57 @@ const SPECS = [
   },
 ]
 
-function previewPanel() {
+const CHUNKS = 40
+const SENT = 15
+
+function transferCard() {
+  const stats = readStats()
+  const ticks = Array.from(
+    { length: CHUNKS },
+    (_, index) => `<span class="chunks__tick${index < SENT ? ' is-sent' : ''}"></span>`,
+  ).join('')
+
   return `
-    <figure class="preview" aria-labelledby="preview-caption">
-      <figcaption class="preview__head">
-        <span class="preview__label" id="preview-caption">Preview</span>
-        <span class="preview__note">Illustrative data, not a live session</span>
+    <figure class="xfer" aria-labelledby="xfer-title">
+      <figcaption class="xfer__head">
+        <span id="xfer-title">Transfer preview</span>
+        <span class="xfer__state">Connected</span>
       </figcaption>
-      <div class="preview__uri">
-        <span class="mono preview__uri-text">peerfleet://session-7KQ2M4X9P1A6</span>
-        <span class="chip chip--ok"><span class="chip__dot" aria-hidden="true"></span>Connected</span>
+      <p class="xfer__uri mono">peerfleet://session-7KQ2M4X9P1A6</p>
+      <div class="xfer__file">
+        <div class="xfer__file-main">
+          <p class="xfer__name">field-notes.pdf</p>
+          <p class="xfer__meta mono">4.2 MB, SHA-256 pending</p>
+        </div>
+        <p class="xfer__pct mono">38%</p>
       </div>
-      <div class="preview__peers">
-        <div class="peer">
-          <span class="peer__label">This device</span>
-          <span class="peer__role">Sender</span>
-        </div>
-        <span class="preview__link" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16"/><path d="m8 8-4 4 4 4"/><path d="m16 8 4 4-4 4"/></svg>
-        </span>
-        <div class="peer peer--right">
-          <span class="peer__label">Other device</span>
-          <span class="peer__role">Receiver</span>
-        </div>
-      </div>
-      <div class="preview__file">
-        <div class="fileline">
-          <span class="fileline__name">field-notes.pdf</span>
-          <span class="fileline__size mono">4.2 MB</span>
-          <span class="fileline__hash mono">sha-256 pending</span>
-        </div>
-        <div class="bar" aria-hidden="true"><span class="bar__fill"></span></div>
-        <div class="preview__meta">
-          <span class="mono">38%</span>
-          <span class="mono">1.6 MB/s</span>
-          <span>ETA 3s</span>
-        </div>
-      </div>
-      <dl class="preview__specs">
-        <div>
-          <dt>Channel</dt>
-          <dd class="mono">peerfleet-control | ordered=true | reliable</dd>
-        </div>
-        <div>
-          <dt>Route</dt>
-          <dd>Direct P2P · encrypted relay fallback</dd>
-        </div>
+      <div class="chunks" aria-hidden="true">${ticks}</div>
+      <div class="xfer__rate mono"><span>1.6 MB/s</span><span>ETA 2s</span></div>
+      <dl class="xfer__peers">
+        <div><dt>From</dt><dd>This device</dd></div>
+        <div><dt>To</dt><dd>Other device</dd></div>
       </dl>
+      <dl class="xfer__specs">
+        <div><dt>Channel</dt><dd class="mono">peerfleet-control, ordered, reliable</dd></div>
+        <div><dt>Route</dt><dd>Direct P2P, relay fallback</dd></div>
+        <div><dt>Encryption</dt><dd>DTLS</dd></div>
+      </dl>
+      <p class="xfer__note">
+        Illustrative values, not a live session. This browser:
+        <span class="mono">${stats.transfers}</span> transfers,
+        <span class="mono">${formatBytes(stats.bytes)}</span> verified.
+      </p>
     </figure>
   `
 }
 
 export function homeView() {
-  const stats = readStats()
-
   const steps = STEPS.map(
     (step) => `
       <li class="step">
-        <span class="step__num mono">${step.n}</span>
         <h3>${step.title}</h3>
         <p>${step.text}</p>
-        <p class="step__concern"><span>Concern</span> ${step.concern}</p>
+        <p class="step__concern">${step.concern}</p>
       </li>
     `,
   ).join('')
@@ -191,40 +178,35 @@ export function homeView() {
     announce: 'PeerFleet home',
     html: `
       <section class="hero">
-        <div class="container">
-          <div class="hero__intro">
+        <div class="container hero__grid">
+          <div class="hero__copy">
             <h1>Send files straight between browsers.</h1>
             <p class="hero__lede">
-              Two people open this page. One shares a link, the other approves, and the file
-              crosses an encrypted connection that closes with the tab. Nothing is uploaded,
-              nothing is stored, and there is no account to create.
+              Pair two devices with a link, approve the file, and let it travel
+              encrypted and direct.
             </p>
             <div class="hero__actions">
               <a class="btn btn--primary btn--lg" href="#/session">Start a transfer</a>
               <form class="join" id="join-form" novalidate>
-                <label for="invite">Or join with an invite</label>
+                <label class="visually-hidden" for="invite">Invite link or session code</label>
                 <div class="join__row">
                   <input
                     id="invite"
                     name="invite"
                     type="text"
-                    inputmode="text"
                     autocomplete="off"
-                    autocapitalize="characters"
+                    autocapitalize="off"
                     spellcheck="false"
-                    placeholder="Invite link or 12-character code"
+                    placeholder="Paste an invite link"
                     aria-describedby="invite-error"
                   />
-                  <button class="btn btn--secondary btn--lg" type="submit">Join</button>
+                  <button class="btn btn--secondary" type="submit">Join</button>
                 </div>
                 <p class="join__error" id="invite-error" aria-live="polite" hidden></p>
               </form>
             </div>
-            <p class="proof">
-              <span>No upload</span><span>No account</span><span>Verified by SHA-256</span>
-            </p>
           </div>
-          ${previewPanel()}
+          ${transferCard()}
         </div>
       </section>
 
@@ -240,39 +222,37 @@ export function homeView() {
 
       <section class="section" id="privacy" aria-labelledby="privacy-title">
         <div class="container">
-          <div class="split">
-            <div class="split__col">
-              <h2 id="privacy-title">Privacy is the architecture.</h2>
-              <p class="split__lede">There is no server-side copy because there is no server-side step.</p>
-              <ul class="claims">${claims}</ul>
-            </div>
-            <div class="split__col">
-              <h2 id="hood-title">Under the hood.</h2>
-              <p class="split__lede">The parts that make the claims above hold.</p>
-              <dl class="specs-list">${specs}</dl>
-            </div>
+          <div class="section__head">
+            <h2 id="privacy-title">Privacy is the architecture.</h2>
+            <p>There is no server-side copy because there is no server-side step.</p>
           </div>
+          <ul class="claims">${claims}</ul>
         </div>
       </section>
 
-      <section class="stats" aria-labelledby="stats-title">
-        <div class="container stats__inner">
-          <div>
-            <h2 id="stats-title">This browser</h2>
-            <p class="stats__note">Completed transfers recorded locally. Nothing here leaves the device.</p>
+      <section class="section" id="under-the-hood" aria-labelledby="hood-title">
+        <div class="container">
+          <div class="section__head">
+            <h2 id="hood-title">Under the hood.</h2>
+            <p>The parts that make the claims above hold.</p>
           </div>
-          <dl class="stat">
-            <dt>Completed transfers</dt>
-            <dd class="mono">${stats.transfers}</dd>
-          </dl>
-          <dl class="stat">
-            <dt>Verified bytes</dt>
-            <dd class="mono">${formatBytes(stats.bytes)}</dd>
-          </dl>
+          <dl class="specs-list">${specs}</dl>
         </div>
       </section>
 
-      <section class="section section--tight" id="faq" aria-labelledby="faq-title">
+      <section class="section" id="runs" aria-labelledby="runs-title">
+        <div class="container runs">
+          <h2 id="runs-title">Runs in the browser you already have.</h2>
+          <p>
+            Chrome, Edge, Firefox and Safari, on desktop and Android. iOS Safari
+            is best effort: the system can suspend a background tab and interrupt
+            the connection.
+          </p>
+          <p class="runs__note">No installer, no account, no app store.</p>
+        </div>
+      </section>
+
+      <section class="section" id="faq" aria-labelledby="faq-title">
         <div class="container">
           <div class="faq">
             <div class="faq__intro">
@@ -290,7 +270,7 @@ export function homeView() {
             <h2>Ready to drop?</h2>
             <p>Start a session, share one link, and send the file the short way.</p>
           </div>
-          <a class="btn btn--primary btn--lg" href="#/session">Launch PeerFleet</a>
+          <a class="btn btn--primary btn--lg" href="#/session">Start a transfer</a>
         </div>
       </section>
     `,
