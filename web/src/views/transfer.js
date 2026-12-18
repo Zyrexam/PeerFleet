@@ -17,6 +17,7 @@ import {
   transfer,
   useSample,
 } from '../state.js'
+import { pairingState, subscribe } from '../lib/pairing.js'
 
 const SIM_MS = 2000
 const TICK_MS = 80
@@ -90,22 +91,43 @@ const STATES = {
   },
 }
 
+function barValues(pairing = pairingState()) {
+  const route =
+    pairing.route === 'relay' ? 'Relay' : pairing.route === 'direct' ? 'Direct P2P' : null
+  const remote = pairing.protocol?.remote
+  const live = pairing.peerState === 'paired'
+  return {
+    peer: remote?.name ?? 'Other device',
+    path: route ?? 'Checking',
+    demo: !route,
+    protocol:
+      pairing.protocol?.status === 'ready'
+        ? [`Control v${remote?.version ?? 1}`, 'ok']
+        : pairing.protocol?.status === 'unsupported'
+          ? ['Unsupported version', 'danger']
+          : live
+            ? ['Control channel open', 'warn']
+            : ['Preview mode', 'warn'],
+  }
+}
+
 function connectionBar() {
+  const bar = barValues()
   return `
     <div class="connbar" role="group" aria-label="Connection details">
       <div class="connbar__item">
         <span class="connbar__label">Peer</span>
-        <span class="connbar__value">Other device</span>
+        <span class="connbar__value" id="connbar-peer">${escapeHtml(bar.peer)}</span>
       </div>
       <div class="connbar__item">
         <span class="connbar__label">Path</span>
-        <span class="connbar__value">Direct P2P <span class="connbar__qual">(demo)</span></span>
+        <span class="connbar__value" id="connbar-path">${bar.path}${bar.demo ? ' <span class="connbar__qual">(demo)</span>' : ''}</span>
       </div>
       <div class="connbar__item">
         <span class="connbar__label">Encryption</span>
         <span class="connbar__value">DTLS</span>
       </div>
-      <div class="connbar__item connbar__item--chip">${chip('Preview mode', 'warn')}</div>
+      <div class="connbar__item connbar__item--chip" id="connbar-chip">${chip(bar.protocol[0], bar.protocol[1])}</div>
     </div>
   `
 }
@@ -354,6 +376,16 @@ export function transferView(state = 'idle') {
       }
       let teardown = null
 
+      const unsubscribeBar = subscribe((pairing) => {
+        const bar = barValues(pairing)
+        const peerEl = main.querySelector('#connbar-peer')
+        const pathEl = main.querySelector('#connbar-path')
+        const chipEl = main.querySelector('#connbar-chip')
+        if (peerEl) peerEl.textContent = bar.peer
+        if (pathEl) pathEl.innerHTML = `${bar.path}${bar.demo ? ' <span class="connbar__qual">(demo)</span>' : ''}`
+        if (chipEl) chipEl.innerHTML = chip(bar.protocol[0], bar.protocol[1])
+      })
+
       if (state === 'idle') {
         const dropzone = main.querySelector('#dropzone')
         const input = main.querySelector('#file-input')
@@ -541,7 +573,10 @@ export function transferView(state = 'idle') {
         })
       }
 
-      return teardown
+      return () => {
+        teardown?.()
+        unsubscribeBar()
+      }
     },
   }
 }
