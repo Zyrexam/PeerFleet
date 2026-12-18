@@ -4,9 +4,12 @@ target/
 *.log
 .DS_Store
 AGENTS.md
+spec.md
+PRODUCT.md
 .idea/
 .vscode/
 .100x/
 .impeccable/
 .agents/
 .hallmark/
+.playwright-cli/
