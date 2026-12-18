@@ -13,6 +13,7 @@
   border-radius: var(--radius-card);
   background: var(--surface);
   color: var(--text);
+  box-shadow: var(--lift-1);
 }
 
 .panel__title {
@@ -101,29 +102,31 @@
   max-width: 260px;
   aspect-ratio: 1;
   padding: 20px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--instrument-raised);
   border-radius: var(--radius-card);
-  background: var(--surface);
+  background: var(--instrument);
+  color: var(--instrument-text);
   text-align: center;
+  box-shadow: var(--lift-1);
 }
 
 .qr__slot--closed {
-  border-color: var(--line);
+  border-color: var(--instrument-rule);
 }
 
 .qr__slot--closed .qr__code {
-  color: var(--muted);
+  color: var(--instrument-muted);
 }
 
 .qr__tick {
   position: absolute;
   width: 18px;
   height: 18px;
-  border: 0 solid var(--accent);
+  border: 0 solid var(--accent-bright);
 }
 
 .qr__slot--closed .qr__tick {
-  border-color: var(--line-strong);
+  border-color: var(--instrument-raised);
 }
 
 .qr__tick--tl {
@@ -165,7 +168,7 @@
 }
 
 .qr__state {
-  color: var(--muted);
+  color: var(--instrument-muted);
   font-size: 12px;
 }
 
@@ -199,6 +202,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);
+  box-shadow: var(--lift-1);
 }
 
 .unsupported h1 {

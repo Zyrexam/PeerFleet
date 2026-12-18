@@ -116,7 +116,7 @@ export function sessionView(variant = 'waiting') {
           </div>
           ${
             isOpen
-              ? `<p class="session__preview"><a href="#/transfer">Preview connected state</a> <span>— the WebRTC engine is not built yet, so the transfer screen runs on mock state.</span></p>`
+              ? `<p class="session__preview"><a href="#/transfer">Preview connected state</a>. <span>The WebRTC engine is not built yet, so the transfer screen runs on mock state.</span></p>`
               : ''
           }
         </div>

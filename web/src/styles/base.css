@@ -13,7 +13,9 @@ html {
 body {
   margin: 0;
   overflow-x: clip;
-  background: var(--canvas);
+  background-color: var(--canvas);
+  background-image: radial-gradient(120% 90% at 0% 0%, var(--canvas-lit), transparent 62%);
+  background-attachment: fixed;
   color: var(--text);
   font-family: var(--sans);
   font-size: 16px;
@@ -163,18 +165,24 @@ button {
 }
 
 .btn--primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
   color: var(--accent-ink);
 }
 
 .btn--primary:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  background: var(--accent-solid-hover);
+  border-color: var(--accent-solid-hover);
+  transform: translateY(-1px);
+}
+
+.btn--primary:active {
+  transform: translateY(1px);
 }
 
 .btn--secondary {
   border-color: var(--line-strong);
+  background: transparent;
   color: var(--text);
 }
 
