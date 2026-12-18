@@ -67,7 +67,7 @@ export function sessionView(variant = 'waiting') {
     `
 
   return {
-    title: `${copy.title.replace(/\.$/, '')} — PeerFleet`,
+    title: `PeerFleet: ${copy.title.replace(/\.$/, '')}`,
     announce: isOpen ? 'Session waiting for the other device' : copy.status[0],
     html: `
       <div class="page page--session">

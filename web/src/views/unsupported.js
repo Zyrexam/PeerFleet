@@ -1,6 +1,12 @@
-export function unsupportedView() {
+import { escapeHtml } from '../ui.js'
+
+export function unsupportedView(missing = []) {
+  const lacks = missing.length
+    ? `<p class="unsupported__note">This browser is missing: ${missing.map(escapeHtml).join(', ')}.</p>`
+    : ''
+
   return {
-    title: 'Browser not supported — PeerFleet',
+    title: 'PeerFleet: browser not supported',
     announce: 'Browser not supported',
     html: `
       <div class="page">
@@ -11,10 +17,7 @@ export function unsupportedView() {
               PeerFleet needs WebRTC data channels and the Web Crypto API. When either is
               missing or disabled, a transfer cannot be offered, approved, or verified.
             </p>
-            <p class="unsupported__note">
-              This route stands in for the capability check the app will run before a session
-              starts. No file was sent.
-            </p>
+            ${lacks}
             <div class="unsupported__list">
               <p class="unsupported__label">Works in current versions of</p>
               <p>Chrome, Edge, Firefox and Safari on desktop. iOS Safari is best effort.</p>

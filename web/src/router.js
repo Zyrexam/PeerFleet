@@ -1,21 +1,24 @@
 // Routes: #/ (home), #/session, #/session/expired, #/session/full,
 // #/unsupported, #/transfer, #/transfer/incoming, #/transfer/sending,
 // #/transfer/verifying, #/transfer/verified, #/transfer/failed,
-// #/transfer/declined. Non-route hashes (#how-it-works, #privacy, #faq)
-// scroll to a home section and leave the current view alone when it is present.
+// #/transfer/declined, #/transfer/disconnected, #/transfer/relay-failed,
+// #/transfer/save-failed, #/transfer/rate-limited. Non-route hashes
+// (#how-it-works, #privacy, #faq) scroll to a home section and leave the
+// current view alone when it is present.
 import { siteHeader, siteFooter } from './shell.js'
 import { homeView } from './views/home.js'
 import { sessionView } from './views/session.js'
 import { transferView } from './views/transfer.js'
 import { unsupportedView } from './views/unsupported.js'
 import { notFoundView } from './views/not-found.js'
+import { missingCapabilities } from './ui.js'
 
 const routes = {
   '/': homeView,
   '/session': () => sessionView('waiting'),
   '/session/expired': () => sessionView('expired'),
   '/session/full': () => sessionView('full'),
-  '/unsupported': unsupportedView,
+  '/unsupported': () => unsupportedView(missingCapabilities()),
   '/transfer': () => transferView('idle'),
   '/transfer/incoming': () => transferView('incoming'),
   '/transfer/sending': () => transferView('sending'),
@@ -23,6 +26,10 @@ const routes = {
   '/transfer/verified': () => transferView('verified'),
   '/transfer/failed': () => transferView('failed'),
   '/transfer/declined': () => transferView('declined'),
+  '/transfer/disconnected': () => transferView('disconnected'),
+  '/transfer/relay-failed': () => transferView('relay-failed'),
+  '/transfer/save-failed': () => transferView('save-failed'),
+  '/transfer/rate-limited': () => transferView('rate-limited'),
 }
 
 export function startRouter(app) {
@@ -78,7 +85,12 @@ export function startRouter(app) {
       scrollToSection(decodeURIComponent(hash.slice(1)))
       return
     }
-    paint(hash.slice(1).split('?')[0] || '/')
+    const path = hash.slice(1).split('?')[0] || '/'
+    if ((path.startsWith('/session') || path.startsWith('/transfer')) && missingCapabilities().length > 0) {
+      paint('/unsupported')
+      return
+    }
+    paint(path)
   }
 
   window.addEventListener('hashchange', route)

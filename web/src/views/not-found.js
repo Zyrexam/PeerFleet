@@ -1,6 +1,6 @@
 export function notFoundView() {
   return {
-    title: 'Page not found — PeerFleet',
+    title: 'PeerFleet: page not found',
     announce: 'Page not found',
     html: `
       <div class="page">

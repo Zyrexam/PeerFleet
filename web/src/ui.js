@@ -96,6 +96,14 @@ export function parseInvite(raw) {
   return code && CODE_PATTERN.test(code) ? code : null
 }
 
+export function missingCapabilities() {
+  const missing = []
+  if (!('RTCPeerConnection' in window)) missing.push('WebRTC data channels')
+  if (!globalThis.crypto?.subtle) missing.push('Web Crypto')
+  if (!('File' in window)) missing.push('File API')
+  return missing
+}
+
 export async function copyText(text) {
   try {
     if (navigator.clipboard?.writeText) {

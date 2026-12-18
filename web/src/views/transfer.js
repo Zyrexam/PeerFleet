@@ -25,44 +25,68 @@ const STATES = {
   idle: {
     h1: 'Transfer',
     lede: 'Pick a file and walk it through the receiver side: offer, approval, then size and SHA-256 verification. This preview keeps everything in your browser.',
-    title: 'Transfer — PeerFleet',
+    title: 'PeerFleet: transfer',
     announce: 'Transfer. Choose a file to begin.',
   },
   incoming: {
     h1: 'Incoming offer',
     lede: 'The other device wants to send this file. Nothing has moved yet.',
-    title: 'Incoming offer — PeerFleet',
+    title: 'PeerFleet: incoming offer',
     announce: 'Incoming offer. Waiting for your approval.',
   },
   sending: {
     h1: 'Sending',
     lede: 'Streaming in 64 KiB chunks over the data channel in preview mode.',
-    title: 'Sending — PeerFleet',
+    title: 'PeerFleet: sending',
     announce: 'Sending. Progress is simulated.',
   },
   verifying: {
     h1: 'Verifying SHA-256',
     lede: 'The receiver reads the bytes and compares the digest with the sender value.',
-    title: 'Verifying — PeerFleet',
+    title: 'PeerFleet: verifying',
     announce: 'Verifying SHA-256.',
   },
   verified: {
     h1: 'Transfer complete',
     lede: 'Size and SHA-256 match. The file is ready to save.',
-    title: 'Transfer complete — PeerFleet',
+    title: 'PeerFleet: transfer complete',
     announce: 'Transfer complete. Size and SHA-256 match.',
   },
   failed: {
     h1: 'Verification failed',
     lede: 'The received bytes did not match the offer. Nothing was saved or reported as successful.',
-    title: 'Verification failed — PeerFleet',
+    title: 'PeerFleet: verification failed',
     announce: 'Verification failed.',
   },
   declined: {
     h1: 'Offer declined',
     lede: 'No bytes were sent. The other device is told the offer was declined.',
-    title: 'Offer declined — PeerFleet',
+    title: 'PeerFleet: offer declined',
     announce: 'Offer declined. No bytes were sent.',
+  },
+  disconnected: {
+    h1: 'Connection lost',
+    lede: 'The other device left or the data channel closed. The partial file was discarded.',
+    title: 'PeerFleet: connection lost',
+    announce: 'Connection lost. The transfer was stopped.',
+  },
+  'relay-failed': {
+    h1: 'Could not connect',
+    lede: 'A direct path failed and no relay is available on this network.',
+    title: 'PeerFleet: could not connect',
+    announce: 'Could not connect. No relay is available.',
+  },
+  'save-failed': {
+    h1: 'Could not save',
+    lede: 'The file was verified, but the browser refused the write. Free some space or allow the download, then try again.',
+    title: 'PeerFleet: could not save',
+    announce: 'Could not save the verified file.',
+  },
+  'rate-limited': {
+    h1: 'Too many requests',
+    lede: 'The signaling server asked this device to slow down. Wait a moment and start again.',
+    title: 'PeerFleet: too many requests',
+    announce: 'Too many requests. Try again in a moment.',
   },
 }
 
@@ -226,6 +250,51 @@ function panelFor(state, offer) {
           <p class="state-lede">The offer was turned down before the sender started. No bytes crossed the channel and the session stays open.</p>
           <div class="actions">
             <button class="btn btn--primary" type="button" data-action="reset">Choose another file</button>
+          </div>
+        </section>
+      `
+    case 'disconnected':
+      return `
+        <section class="transfer-panel" aria-label="Transfer details">
+          <p class="statusline statusline--danger">${icon('alert', 18)}<span>The transfer stopped</span></p>
+          <p class="state-lede">The other device left the session or the data channel closed. Anything received so far was discarded, so there is no half file to save.</p>
+          <div class="actions">
+            <a class="btn btn--primary" href="#/transfer/incoming">Try again</a>
+            <a class="btn btn--ghost" href="#/">Back to home</a>
+          </div>
+          ${fineprint('Preview route. In a live session this appears when the peer leaves or the channel closes mid-transfer.')}
+        </section>
+      `
+    case 'relay-failed':
+      return `
+        <section class="transfer-panel" aria-label="Transfer details">
+          <p class="statusline statusline--danger">${icon('alert', 18)}<span>Could not reach the other device</span></p>
+          <p class="state-lede">The direct path failed and no relay is configured on this network. A different network, or a TURN server, may be needed.</p>
+          <div class="actions">
+            <a class="btn btn--primary" href="#/transfer/incoming">Try again</a>
+            <a class="btn btn--ghost" href="#/">Back to home</a>
+          </div>
+          ${fineprint('Preview route. In a live session this appears when ICE fails on both a direct and a relay path.')}
+        </section>
+      `
+    case 'save-failed':
+      return `
+        <section class="transfer-panel" aria-label="Transfer details">
+          <p class="statusline statusline--danger">${icon('alert', 18)}<span>Save did not finish</span></p>
+          <p class="state-lede">The bytes were verified, but writing them was refused: the disk may be full or the download blocked. Free some space, then try the save again.</p>
+          <div class="actions">
+            <a class="btn btn--primary" href="#/transfer/verified">Try saving again</a>
+            <a class="btn btn--ghost" href="#/">Back to home</a>
+          </div>
+        </section>
+      `
+    case 'rate-limited':
+      return `
+        <section class="transfer-panel" aria-label="Transfer details">
+          <p class="statusline statusline--danger">${icon('alert', 18)}<span>Slow down</span></p>
+          <p class="state-lede">The signaling server is rate limiting this device. Nothing was lost; wait a minute and start again.</p>
+          <div class="actions">
+            <a class="btn btn--primary" href="#/">Back to home</a>
           </div>
         </section>
       `

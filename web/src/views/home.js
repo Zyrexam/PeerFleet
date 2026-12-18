@@ -174,7 +174,7 @@ export function homeView() {
   ).join('')
 
   return {
-    title: 'PeerFleet — Send files straight between browsers',
+    title: 'PeerFleet: send files straight between browsers',
     announce: 'PeerFleet home',
     html: `
       <section class="hero">
