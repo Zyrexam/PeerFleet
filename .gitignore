@@ -1,0 +1,9 @@
+node_modules/
+target/
+.env
+*.log
+.DS_Store
+AGENTS.md
+.idea/
+.vscode/
+.100x/

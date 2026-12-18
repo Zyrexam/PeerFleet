@@ -1,0 +1,92 @@
+package dev.peerfleet.signaling;
+
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.web.socket.WebSocketSession;
+
+public class SessionStore {
+
+  private final Duration ttl;
+  private final int maxPeers;
+  private final Clock clock;
+  private final SecureRandom random = new SecureRandom();
+  private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+
+  public SessionStore(Duration ttl, int maxPeers, Clock clock) {
+    this.ttl = ttl;
+    this.maxPeers = maxPeers;
+    this.clock = clock;
+  }
+
+  public Session create() {
+    byte[] bytes = new byte[9];
+    random.nextBytes(bytes);
+    String id = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    Instant now = clock.instant();
+    Session session = new Session(id, now, now.plus(ttl));
+    sessions.put(id, session);
+    return session;
+  }
+
+  public Optional<Session> get(String id) {
+    if (id == null) {
+      return Optional.empty();
+    }
+    Session session = sessions.get(id);
+    if (session == null) {
+      return Optional.empty();
+    }
+    if (session.isExpired(clock.instant())) {
+      sessions.remove(id, session);
+      return Optional.empty();
+    }
+    return Optional.of(session);
+  }
+
+  public boolean addPeer(Session session, WebSocketSession peer) {
+    if (session.peers().size() >= maxPeers) {
+      return false;
+    }
+    session.peers().add(peer);
+    touch(session);
+    return true;
+  }
+
+  public void removePeer(Session session, WebSocketSession peer) {
+    session.peers().remove(peer);
+    if (session.peers().isEmpty()) {
+      sessions.remove(session.id(), session);
+    }
+  }
+
+  public void touch(Session session) {
+    session.expireAt(clock.instant().plus(ttl));
+  }
+
+  public List<Session> sweep() {
+    Instant now = clock.instant();
+    List<Session> expired = new ArrayList<>();
+    for (Session session : sessions.values()) {
+      if (session.isExpired(now) && sessions.remove(session.id(), session)) {
+        expired.add(session);
+      }
+    }
+    return expired;
+  }
+
+  public Duration ttl() {
+    return ttl;
+  }
+
+  public int maxPeers() {
+    return maxPeers;
+  }
+}

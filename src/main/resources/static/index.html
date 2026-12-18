@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PeerFleet — send files straight between browsers</title>
+    <meta
+      name="description"
+      content="PeerFleet sends files browser-to-browser over encrypted WebRTC data channels. No accounts, no uploads, no cloud storage."
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </span>
+        PeerFleet
+      </a>
+      <span class="pill">Browser-to-browser · no uploads</span>
+    </header>
+
+    <main>
+      <!-- Home -->
+      <section id="screen-home" class="screen active">
+        <div class="hero">
+          <h1>Send files <span class="accent">straight</span> between browsers.</h1>
+          <p class="lede">
+            PeerFleet connects two devices and streams the file over an encrypted
+            peer-to-peer channel. No install, no account, no upload to a server.
+          </p>
+          <div class="hero-actions">
+            <button id="btn-create" class="primary">Start a transfer</button>
+            <span class="muted">or join an existing session below</span>
+          </div>
+          <div class="join-row">
+            <input
+              id="join-input"
+              type="text"
+              placeholder="Paste an invite link or session code"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button id="btn-join" class="secondary" type="button">Join</button>
+          </div>
+        </div>
+
+        <div class="feature-grid">
+          <div class="feature">
+            <h3>Direct by default</h3>
+            <p>Bytes flow device-to-device. If the network blocks that, an encrypted relay steps in.</p>
+          </div>
+          <div class="feature">
+            <h3>Verified, not assumed</h3>
+            <p>The receiver checks the size and SHA-256 digest before the file is saved.</p>
+          </div>
+          <div class="feature">
+            <h3>Nothing stored</h3>
+            <p>Pairing sessions live in memory for minutes. Files never touch the server.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Session / pairing -->
+      <section id="screen-session" class="screen">
+        <div class="panel">
+          <h2>Pair your devices</h2>
+          <p class="muted">
+            Open this page on the other device, then scan the code or open the invite link.
+          </p>
+
+          <div class="pair-grid">
+            <div id="qr-card" class="qr-card">
+              <img id="qr-img" alt="QR code with the invite link" />
+              <span class="muted small">Scan with the other device</span>
+            </div>
+
+            <div class="pair-details">
+              <label class="field-label" for="invite-link">Invite link</label>
+              <div class="copy-row">
+                <input id="invite-link" type="text" readonly value="" />
+                <button id="btn-copy" class="secondary" type="button">Copy</button>
+              </div>
+              <p class="muted small">
+                Session code: <code id="session-code">—</code><br />
+                Expires in <span id="expiry-countdown" class="mono">—</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="status-line">
+            <span class="dot" aria-hidden="true"></span>
+            <span id="pair-status">Waiting for the other device…</span>
+          </div>
+          <p id="pair-error" class="error hidden"></p>
+          <button id="btn-home" class="ghost" type="button">Back to home</button>
+        </div>
+      </section>
+
+      <!-- Transfer -->
+      <section id="screen-transfer" class="screen">
+        <div class="conn-bar">
+          <span class="conn-item"><span class="dot ok" aria-hidden="true"></span><span id="conn-peer">Peer connected</span></span>
+          <span class="conn-item" id="conn-path">Negotiating route…</span>
+          <span class="conn-item" id="conn-encryption">Encrypted (DTLS)</span>
+        </div>
+
+        <div id="dropzone" class="dropzone">
+          <div class="dropzone-inner">
+            <div class="drop-icon" aria-hidden="true">⇪</div>
+            <p><strong>Drop a file</strong> here to send it</p>
+            <p class="muted small">or</p>
+            <button id="btn-browse" class="secondary" type="button">Browse files</button>
+            <input id="file-input" type="file" hidden />
+          </div>
+        </div>
+        <a id="btn-restart" class="ghost small hidden" href="/">Start over</a>
+
+        <div id="approval-card" class="card hidden">
+          <span class="card-tag">Incoming file</span>
+          <h3 id="approval-name">file.bin</h3>
+          <p class="muted">
+            <span id="approval-size">0 B</span> · <span id="approval-mime">unknown type</span>
+          </p>
+          <div class="row-actions">
+            <button id="btn-accept" class="primary" type="button">Accept</button>
+            <button id="btn-decline" class="ghost" type="button">Decline</button>
+          </div>
+        </div>
+
+        <div id="progress-card" class="card hidden">
+          <span class="card-tag" id="progress-direction">Sending</span>
+          <h3 id="progress-name">file.bin</h3>
+          <progress id="progress-bar" max="100" value="0"></progress>
+          <div class="progress-meta">
+            <span id="progress-bytes" class="mono">0 B / 0 B</span>
+            <span id="progress-speed" class="mono">—</span>
+            <span id="progress-eta" class="mono"></span>
+          </div>
+          <button id="btn-cancel" class="ghost small" type="button">Cancel transfer</button>
+        </div>
+
+        <div id="result-card" class="card hidden">
+          <h3 id="result-title">Done</h3>
+          <p class="muted" id="result-detail"></p>
+          <p class="hash" id="result-hash"></p>
+          <a id="btn-download" class="primary hidden" href="#" download>Save to device</a>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>PeerFleet</span>
+      <span class="muted">Files never touch a server · DTLS encrypted · SHA-256 verified</span>
+    </footer>
+
+    <div id="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
