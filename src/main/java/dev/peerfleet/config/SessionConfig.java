@@ -1,5 +1,6 @@
 package dev.peerfleet.config;
 
+import dev.peerfleet.limits.ServerLimits;
 import dev.peerfleet.signaling.SessionStore;
 import java.time.Clock;
 import java.time.Duration;
@@ -11,7 +12,7 @@ import org.springframework.context.annotation.Configuration;
 public class SessionConfig {
 
   @Bean
-  SessionStore sessionStore(@Value("${SESSION_TTL_SECONDS:600}") long ttlSeconds) {
-    return new SessionStore(Duration.ofSeconds(ttlSeconds), 2, Clock.systemUTC());
+  SessionStore sessionStore(@Value("${SESSION_TTL_SECONDS:600}") long ttlSeconds, ServerLimits limits) {
+    return new SessionStore(Duration.ofSeconds(ttlSeconds), 2, limits.maxSessions(), Clock.systemUTC());
   }
 }

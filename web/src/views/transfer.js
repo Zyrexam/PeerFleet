@@ -1,94 +1,46 @@
-import {
-  announce,
-  chip,
-  escapeHtml,
-  formatBytes,
-  formatRate,
-  icon,
-  safeFilename,
-  toHex,
-} from '../ui.js'
-import {
-  SAMPLE_DIGEST,
-  chooseFile,
-  currentOffer,
-  recordVerified,
-  resetTransfer,
-  transfer,
-  useSample,
-} from '../state.js'
+import { announce, chip, escapeHtml, formatBytes, formatRate, icon } from '../ui.js'
 import { pairingState, subscribe } from '../lib/pairing.js'
+import {
+  acceptOffer,
+  cancelTransfer,
+  declineOffer,
+  resetTransfer,
+  saveFile,
+  sendFile,
+  subscribeTransfer,
+  transferState,
+} from '../lib/transfer-engine.js'
 
-const SIM_MS = 2000
-const TICK_MS = 80
+const HEADINGS = {
+  idle: ['Transfer', 'Pick a file to offer it to the other device. Nothing moves until they accept.'],
+  offering: ['Waiting for approval', 'The offer is with the other device. No bytes move until it accepts.'],
+  incoming: ['Incoming offer', 'The other device wants to send this file. Nothing has moved yet.'],
+  sending: ['Sending', 'Streaming in 64 KiB chunks over the data channel, pausing when the buffer fills.'],
+  receiving: ['Receiving', 'Counting every byte and hashing as it arrives.'],
+  'awaiting-verified': ['Waiting for verification', 'All bytes are sent. The other device is checking size and SHA-256.'],
+  verifying: ['Verifying SHA-256', 'Comparing the received bytes with the announced size and digest.'],
+  verified: ['Transfer complete', 'Size and SHA-256 match.'],
+  done: ['Delivered and verified', 'The other device confirmed size and SHA-256.'],
+  declined: ['Offer declined', 'No bytes were sent. The session stays open.'],
+  failed: ['Transfer failed', 'The transfer stopped and the partial file was discarded.'],
+  cancelled: ['Transfer cancelled', 'The partial file was discarded on both sides.'],
+  disconnected: ['Connection lost', 'The other device left or the channel closed. The partial file was discarded.'],
+  unsupported: ['Protocol version not supported', 'The two browsers speak different PeerFleet protocol versions.'],
+}
 
-const STATES = {
-  idle: {
-    h1: 'Transfer',
-    lede: 'Pick a file and walk it through the receiver side: offer, approval, then size and SHA-256 verification. This preview keeps everything in your browser.',
-    title: 'PeerFleet: transfer',
-    announce: 'Transfer. Choose a file to begin.',
-  },
-  incoming: {
-    h1: 'Incoming offer',
-    lede: 'The other device wants to send this file. Nothing has moved yet.',
-    title: 'PeerFleet: incoming offer',
-    announce: 'Incoming offer. Waiting for your approval.',
-  },
-  sending: {
-    h1: 'Sending',
-    lede: 'Streaming in 64 KiB chunks over the data channel in preview mode.',
-    title: 'PeerFleet: sending',
-    announce: 'Sending. Progress is simulated.',
-  },
-  verifying: {
-    h1: 'Verifying SHA-256',
-    lede: 'The receiver reads the bytes and compares the digest with the sender value.',
-    title: 'PeerFleet: verifying',
-    announce: 'Verifying SHA-256.',
-  },
-  verified: {
-    h1: 'Transfer complete',
-    lede: 'Size and SHA-256 match. The file is ready to save.',
-    title: 'PeerFleet: transfer complete',
-    announce: 'Transfer complete. Size and SHA-256 match.',
-  },
-  failed: {
-    h1: 'Verification failed',
-    lede: 'The received bytes did not match the offer. Nothing was saved or reported as successful.',
-    title: 'PeerFleet: verification failed',
-    announce: 'Verification failed.',
-  },
-  declined: {
-    h1: 'Offer declined',
-    lede: 'No bytes were sent. The other device is told the offer was declined.',
-    title: 'PeerFleet: offer declined',
-    announce: 'Offer declined. No bytes were sent.',
-  },
-  disconnected: {
-    h1: 'Connection lost',
-    lede: 'The other device left or the data channel closed. The partial file was discarded.',
-    title: 'PeerFleet: connection lost',
-    announce: 'Connection lost. The transfer was stopped.',
-  },
-  'relay-failed': {
-    h1: 'Could not connect',
-    lede: 'A direct path failed and no relay is available on this network.',
-    title: 'PeerFleet: could not connect',
-    announce: 'Could not connect. No relay is available.',
-  },
-  'save-failed': {
-    h1: 'Could not save',
-    lede: 'The file was verified, but the browser refused the write. Free some space or allow the download, then try again.',
-    title: 'PeerFleet: could not save',
-    announce: 'Could not save the verified file.',
-  },
-  'rate-limited': {
-    h1: 'Too many requests',
-    lede: 'The signaling server asked this device to slow down. Wait a moment and start again.',
-    title: 'PeerFleet: too many requests',
-    announce: 'Too many requests. Try again in a moment.',
-  },
+const REASONS = {
+  busy: 'The other device is busy with another transfer. Try again when it finishes.',
+  'hash-mismatch': 'The received bytes did not match the announced SHA-256 digest. Nothing was saved.',
+  'size-mismatch': 'The received byte count did not match the offer. Nothing was saved.',
+  'user-declined': 'The offer was turned down before any bytes moved.',
+  'peer-left': 'The other device left the session.',
+  'unsupported-version': 'The two browsers speak different protocol versions.',
+  'channel-closed': 'The data channel closed mid-transfer.',
+  'channel-missing': 'The data channel was not open.',
+  'user-cancel': 'The transfer was cancelled.',
+  stalled: 'No bytes moved for 60 seconds, so the transfer was stopped.',
+  'save-failed': 'The file could not be finished on this device. Nothing was kept.',
+  'hash-failed': 'The SHA-256 check could not finish on this device.',
 }
 
 function barValues(pairing = pairingState()) {
@@ -96,18 +48,18 @@ function barValues(pairing = pairingState()) {
     pairing.route === 'relay' ? 'Relay' : pairing.route === 'direct' ? 'Direct P2P' : null
   const remote = pairing.protocol?.remote
   const live = pairing.peerState === 'paired'
+  const tail = remote?.peerId ? ` · ${String(remote.peerId).slice(-4)}` : ''
   return {
-    peer: remote?.name ?? 'Other device',
-    path: route ?? 'Checking',
-    demo: !route,
+    peer: remote?.name ? `${remote.name}${tail}` : 'Other device',
+    path: route ?? (live ? 'Checking' : 'Not connected'),
     protocol:
       pairing.protocol?.status === 'ready'
-        ? [`Control v${remote?.version ?? 1}`, 'ok']
+        ? ['Connected', 'ok']
         : pairing.protocol?.status === 'unsupported'
-          ? ['Unsupported version', 'danger']
+          ? ['Version mismatch', 'danger']
           : live
-            ? ['Control channel open', 'warn']
-            : ['Preview mode', 'warn'],
+            ? ['Connecting', 'warn']
+            : ['Not paired yet', 'warn'],
   }
 }
 
@@ -121,7 +73,7 @@ function connectionBar() {
       </div>
       <div class="connbar__item">
         <span class="connbar__label">Path</span>
-        <span class="connbar__value" id="connbar-path">${bar.path}${bar.demo ? ' <span class="connbar__qual">(demo)</span>' : ''}</span>
+        <span class="connbar__value" id="connbar-path">${bar.path}</span>
       </div>
       <div class="connbar__item">
         <span class="connbar__label">Encryption</span>
@@ -132,450 +84,355 @@ function connectionBar() {
   `
 }
 
+function fileLine(offer) {
+  return `
+    <div class="fileline fileline--transfer">
+      <span class="offer__icon">${icon('file', 20)}</span>
+      <span class="fileline__name">${escapeHtml(offer.name)}</span>
+      <span class="fileline__size mono">${formatBytes(offer.size)}</span>
+    </div>
+  `
+}
+
+function progressBlock(state, label) {
+  const total = Math.max(1, state.total)
+  const pct = Math.min(100, Math.round((state.sent / total) * 100))
+  return `
+    <div class="progressblock">
+      <div class="progressblock__top">
+        <label class="visually-hidden" for="progress">${escapeHtml(label)}</label>
+        <span class="mono" id="pct">${pct}%</span>
+        <span class="mono" id="sent">${formatBytes(state.sent)} of ${formatBytes(state.total)}</span>
+      </div>
+      <progress id="progress" max="100" value="${pct}">${pct}%</progress>
+      <div class="progressblock__meta">
+        <span class="mono" id="speed">${formatRate(state.rate)}</span>
+        <span class="mono" id="eta">${state.eta ? `ETA ${Math.ceil(state.eta)}s` : 'ETA -'}</span>
+      </div>
+    </div>
+  `
+}
+
 function fineprint(text) {
   return `<p class="fineprint transfer-panel__fine">${text}</p>`
 }
 
-function sendingPanel(offer) {
-  return `
-    <section class="transfer-panel" aria-label="Transfer details">
-      <div class="fileline fileline--transfer">
-        <span class="offer__icon">${icon('file', 20)}</span>
-        <span class="fileline__name">${escapeHtml(offer.name)}</span>
-        <span class="fileline__size mono">${formatBytes(offer.size)}</span>
-      </div>
-      <div class="progressblock">
-        <div class="progressblock__top">
-          <label class="visually-hidden" for="progress">Sending ${escapeHtml(offer.name)}</label>
-          <span class="mono" id="pct">0%</span>
-          <span class="mono" id="sent">0 B of ${formatBytes(offer.size)}</span>
-        </div>
-        <progress id="progress" max="100" value="0">0%</progress>
-        <div class="progressblock__meta">
-          <span class="mono" id="speed">0 B/s</span>
-          <span class="mono" id="eta">ETA —</span>
-        </div>
-      </div>
-      <div class="actions">
-        <button class="btn btn--ghost" type="button" data-action="cancel">Cancel transfer</button>
-      </div>
-      ${fineprint('Preview mode: progress is simulated over roughly two seconds. No bytes leave this tab.')}
-    </section>
-  `
+const MEMORY_SAVE_WARN_BYTES = 512 * 1024 * 1024
+
+function memorySaveWarning(size) {
+  if (globalThis.showSaveFilePicker || size < MEMORY_SAVE_WARN_BYTES) return ''
+  return '<p class="offer__note">This browser has no file picker, so the whole file waits in memory. For one this large, close other tabs first.</p>'
 }
 
-function verifyingPanel(offer) {
-  return `
-    <section class="transfer-panel" aria-label="Transfer details">
-      <div class="fileline fileline--transfer">
-        <span class="offer__icon">${icon('file', 20)}</span>
-        <span class="fileline__name">${escapeHtml(offer.name)}</span>
-        <span class="fileline__size mono">${formatBytes(offer.size)}</span>
-      </div>
-      <div class="progressblock">
-        <progress max="100" value="100" aria-label="Bytes received"></progress>
-        <p class="state-line">${icon('check', 16)}<span>All bytes received. Comparing length and SHA-256 digest.</span></p>
-      </div>
-      ${fineprint(
-        offer.mock
-          ? 'No real bytes were offered, so the sample digest is used.'
-          : 'Hashing the received bytes locally. This usually takes a moment.',
-      )}
-    </section>
-  `
+function memoryReceivingWarning(state) {
+  if (state.saveMode !== 'memory' || state.total < MEMORY_SAVE_WARN_BYTES) return ''
+  return '<p class="offer__note">No save location was picked, so the file is held in memory until it finishes. For one this large, close other tabs first.</p>'
 }
 
-function verifiedPanel(offer, digest, canSave) {
-  const exactBytes = Number(offer.size).toLocaleString('en-US')
-  return `
-    <section class="transfer-panel" aria-label="Transfer details">
-      <p class="statusline statusline--ok">${icon('check', 18)}<span>Size and SHA-256 match</span></p>
-      <div class="fileline fileline--transfer">
-        <span class="offer__icon">${icon('file', 20)}</span>
-        <span class="fileline__name">${escapeHtml(offer.name)}</span>
-        <span class="fileline__size mono">${formatBytes(offer.size)}</span>
-      </div>
-      <dl class="result">
-        <div class="result__row">
-          <dt>Size</dt>
-          <dd class="mono">${exactBytes} bytes</dd>
-        </div>
-        <div class="result__row">
-          <dt>SHA-256</dt>
-          <dd><span class="digest mono">${escapeHtml(digest)}</span></dd>
-        </div>
-      </dl>
-      <div class="actions">
-        <button class="btn btn--primary" type="button" data-action="save"${canSave ? '' : ' disabled'}>Save file</button>
-        <button class="btn btn--ghost" type="button" data-action="reset">Send another file</button>
-      </div>
-      ${
-        canSave
-          ? fineprint('Save writes the same bytes to your downloads folder. Nothing is uploaded.')
-          : fineprint('Save is enabled after you accept a real file from your device. This sample has no bytes to save.')
-      }
-      <p class="session__feedback" id="save-note" aria-live="polite"></p>
-    </section>
-  `
+function reasonText(state) {
+  return REASONS[state.error?.reason] ?? 'The transfer stopped unexpectedly.'
 }
 
-function panelFor(state, offer) {
-  const name = offer ? escapeHtml(offer.name) : ''
-  const size = offer ? formatBytes(offer.size) : ''
-  const type = offer ? escapeHtml(offer.type || 'unknown type') : ''
-  const sample = Boolean(offer?.mock)
-
-  switch (state) {
+function panelFor(state) {
+  switch (state.phase) {
+    case 'offering':
+      return `
+        <section class="transfer-panel" aria-label="Transfer details">
+          ${fileLine(state.offer)}
+          <p class="state-line">${icon('arrow', 16)}<span>Waiting for the other device to accept.</span></p>
+          <div class="actions">
+            <button class="btn btn--ghost" type="button" data-action="cancel">Cancel offer</button>
+          </div>
+        </section>
+      `
     case 'incoming':
       return `
         <section class="transfer-panel" aria-label="Transfer details">
           <div class="offer">
             <span class="offer__icon">${icon('file', 22)}</span>
             <div class="offer__body">
-              <p class="offer__name">${name}</p>
-              <p class="offer__meta mono">${size}, ${type}</p>
+              <p class="offer__name">${escapeHtml(state.offer.name)}</p>
+              <p class="offer__meta mono">${formatBytes(state.offer.size)}, ${escapeHtml(state.offer.mime || 'unknown type')}</p>
             </div>
-            ${sample ? chip('Sample offer', 'warn') : ''}
           </div>
           <p class="offer__note">No bytes move until you accept. Declining tells the sender the offer was turned down.</p>
+          ${memorySaveWarning(state.offer.size)}
           <div class="actions">
             <button class="btn btn--primary" type="button" data-action="accept">Accept file</button>
             <button class="btn btn--ghost" type="button" data-action="decline">Decline</button>
-            ${sample ? '<button class="btn btn--ghost" type="button" data-action="pick">Use your own file</button>' : ''}
           </div>
-          ${sample ? fineprint('Sample offer shown so this route works on its own. Choose your own file to try Save with real bytes.') : ''}
         </section>
       `
     case 'sending':
-      return sendingPanel(offer)
-    case 'verifying':
-      return verifyingPanel(offer)
-    case 'verified': {
-      const digest = transfer.digest || (transfer.file ? 'Unavailable' : SAMPLE_DIGEST)
-      return verifiedPanel(offer, digest, Boolean(transfer.file))
-    }
-    case 'failed':
       return `
         <section class="transfer-panel" aria-label="Transfer details">
-          <p class="statusline statusline--danger">${icon('alert', 18)}<span>Size or digest did not match</span></p>
-          <p class="state-lede">The receiver rejected the file and did not report success. Nothing was saved.</p>
+          ${fileLine(state.offer)}
+          ${progressBlock(state, `Sending ${state.offer.name}`)}
           <div class="actions">
-            <button class="btn btn--primary" type="button" data-action="retry">Try again</button>
-            <button class="btn btn--ghost" type="button" data-action="reset">Start over</button>
+            <button class="btn btn--ghost" type="button" data-action="cancel">Cancel transfer</button>
           </div>
-          ${fineprint('Preview route. In a live session this state appears when the byte count or SHA-256 differs from the offer.')}
+        </section>
+      `
+    case 'receiving':
+      return `
+        <section class="transfer-panel" aria-label="Transfer details">
+          ${fileLine(state.offer)}
+          ${progressBlock(state, `Receiving ${state.offer.name}`)}
+          ${memoryReceivingWarning(state)}
+          <div class="actions">
+            <button class="btn btn--ghost" type="button" data-action="cancel">Cancel transfer</button>
+          </div>
+        </section>
+      `
+    case 'awaiting-verified':
+      return `
+        <section class="transfer-panel" aria-label="Transfer details">
+          ${fileLine(state.offer)}
+          <div class="progressblock">
+            <progress max="100" value="100" aria-label="Bytes sent"></progress>
+            <p class="state-line">${icon('check', 16)}<span>All bytes sent. Waiting for the other device to verify.</span></p>
+          </div>
+        </section>
+      `
+    case 'verifying':
+      return `
+        <section class="transfer-panel" aria-label="Transfer details">
+          ${fileLine(state.offer)}
+          <p class="state-line">${icon('check', 16)}<span>All bytes received. Comparing length and SHA-256 digest.</span></p>
+        </section>
+      `
+    case 'verified':
+      return `
+        <section class="transfer-panel" aria-label="Transfer details">
+          ${fileLine(state.offer)}
+          <dl class="result">
+            <div class="result__row">
+              <dt>Size</dt>
+              <dd class="mono">${Number(state.total).toLocaleString('en-US')} bytes</dd>
+            </div>
+            <div class="result__row">
+              <dt>SHA-256</dt>
+              <dd><span class="digest mono">${escapeHtml(state.digest)}</span></dd>
+            </div>
+          </dl>
+          <div class="actions">
+            ${
+              state.canSave
+                ? '<button class="btn btn--primary" type="button" data-action="save">Save to device</button>'
+                : ''
+            }
+            <button class="btn btn--ghost" type="button" data-action="reset">Send another file</button>
+          </div>
+          ${
+            state.canSave
+              ? '<p class="fineprint transfer-panel__fine">This browser held the file in memory. Save it before closing the tab.</p>'
+              : state.savedName
+                ? `<p class="fineprint transfer-panel__fine">Saved as ${escapeHtml(state.savedName)}.</p>`
+                : ''
+          }
+        </section>
+      `
+    case 'done':
+      return `
+        <section class="transfer-panel" aria-label="Transfer details">
+          ${fileLine(state.offer)}
+          <div class="actions">
+            <button class="btn btn--primary" type="button" data-action="reset">Send another file</button>
+          </div>
         </section>
       `
     case 'declined':
-      return `
-        <section class="transfer-panel" aria-label="Transfer details">
-          <p class="state-lede">The offer was turned down before the sender started. No bytes crossed the channel and the session stays open.</p>
-          <div class="actions">
-            <button class="btn btn--primary" type="button" data-action="reset">Choose another file</button>
-          </div>
-        </section>
-      `
+    case 'failed':
+    case 'cancelled':
     case 'disconnected':
       return `
         <section class="transfer-panel" aria-label="Transfer details">
-          <p class="statusline statusline--danger">${icon('alert', 18)}<span>The transfer stopped</span></p>
-          <p class="state-lede">The other device left the session or the data channel closed. Anything received so far was discarded, so there is no half file to save.</p>
+          <p class="state-lede">${escapeHtml(reasonText(state))}</p>
           <div class="actions">
-            <a class="btn btn--primary" href="#/transfer/incoming">Try again</a>
-            <a class="btn btn--ghost" href="#/">Back to home</a>
-          </div>
-          ${fineprint('Preview route. In a live session this appears when the peer leaves or the channel closes mid-transfer.')}
-        </section>
-      `
-    case 'relay-failed':
-      return `
-        <section class="transfer-panel" aria-label="Transfer details">
-          <p class="statusline statusline--danger">${icon('alert', 18)}<span>Could not reach the other device</span></p>
-          <p class="state-lede">The direct path failed and no relay is configured on this network. A different network, or a TURN server, may be needed.</p>
-          <div class="actions">
-            <a class="btn btn--primary" href="#/transfer/incoming">Try again</a>
-            <a class="btn btn--ghost" href="#/">Back to home</a>
-          </div>
-          ${fineprint('Preview route. In a live session this appears when ICE fails on both a direct and a relay path.')}
-        </section>
-      `
-    case 'save-failed':
-      return `
-        <section class="transfer-panel" aria-label="Transfer details">
-          <p class="statusline statusline--danger">${icon('alert', 18)}<span>Save did not finish</span></p>
-          <p class="state-lede">The bytes were verified, but writing them was refused: the disk may be full or the download blocked. Free some space, then try the save again.</p>
-          <div class="actions">
-            <a class="btn btn--primary" href="#/transfer/verified">Try saving again</a>
+            <button class="btn btn--primary" type="button" data-action="reset">Start over</button>
             <a class="btn btn--ghost" href="#/">Back to home</a>
           </div>
         </section>
       `
-    case 'rate-limited':
+    case 'unsupported':
       return `
         <section class="transfer-panel" aria-label="Transfer details">
-          <p class="statusline statusline--danger">${icon('alert', 18)}<span>Slow down</span></p>
-          <p class="state-lede">The signaling server is rate limiting this device. Nothing was lost; wait a minute and start again.</p>
+          <p class="statusline statusline--danger">${icon('alert', 18)}<span>Protocol version not supported</span></p>
+          <p class="state-lede">One of the two browsers runs an older PeerFleet build. Update both and pair again.</p>
           <div class="actions">
             <a class="btn btn--primary" href="#/">Back to home</a>
           </div>
         </section>
       `
-    default:
+    default: {
+      if (pairingState().status !== 'paired') {
+        return `
+          <section class="transfer-panel" aria-label="Transfer details">
+            <p class="offer__note">Pair with another device before sending or receiving a file.</p>
+            <div class="actions">
+              <a class="btn btn--primary" href="#/session">Pair a device</a>
+            </div>
+          </section>
+        `
+      }
       return `
         <section class="transfer-panel" aria-label="Transfer details">
           <div class="dropzone" id="dropzone">
             <span class="dropzone__icon">${icon('upload', 24)}</span>
             <p class="dropzone__title">Drop a file here</p>
-            <p class="dropzone__hint">Any type. Stays in this browser.</p>
+            <p class="dropzone__hint">Any type. Stays between your devices.</p>
             <button class="btn btn--secondary" type="button" data-action="choose">Choose a file</button>
             <input id="file-input" type="file" hidden>
           </div>
-          ${fineprint('The transfer is simulated. The file you pick is read locally for its size and SHA-256, and its bytes are used only for the local Save download.')}
+          <p class="session__feedback" id="transfer-note" aria-live="polite"></p>
         </section>
       `
+    }
   }
 }
 
-export function transferView(state = 'idle') {
-  if (!STATES[state]) state = 'idle'
+function updateProgress(main, state) {
+  const bar = main.querySelector('#progress')
+  if (!bar) return
+  const total = Math.max(1, state.total)
+  const pct = Math.min(100, Math.round((state.sent / total) * 100))
+  bar.value = pct
+  bar.textContent = `${pct}%`
+  const pctEl = main.querySelector('#pct')
+  const sentEl = main.querySelector('#sent')
+  const speedEl = main.querySelector('#speed')
+  const etaEl = main.querySelector('#eta')
+  if (pctEl) pctEl.textContent = `${pct}%`
+  if (sentEl) sentEl.textContent = `${formatBytes(state.sent)} of ${formatBytes(state.total)}`
+  if (speedEl) speedEl.textContent = formatRate(state.rate)
+  if (etaEl) etaEl.textContent = state.eta ? `ETA ${Math.ceil(state.eta)}s` : 'ETA -'
+}
 
-  const needsOffer = state !== 'idle'
-  if (needsOffer && !currentOffer()) useSample()
+function updateBar(main, pairing) {
+  const bar = barValues(pairing)
+  const peerEl = main.querySelector('#connbar-peer')
+  const pathEl = main.querySelector('#connbar-path')
+  const chipEl = main.querySelector('#connbar-chip')
+  if (peerEl) peerEl.textContent = bar.peer
+  if (pathEl) pathEl.textContent = bar.path
+  if (chipEl) chipEl.innerHTML = chip(bar.protocol[0], bar.protocol[1])
+}
 
-  const rawOffer = currentOffer()
-  const offer = rawOffer
-    ? {
-        name: rawOffer.name,
-        size: rawOffer.size,
-        type: rawOffer.type,
-        mock: !transfer.file,
-      }
-    : null
-  const meta = STATES[state]
+function bindPanel(main) {
+  const note = () => main.querySelector('#transfer-note')
 
-  const html = `
-    <div class="page page--transfer">
-      <div class="container">
-        <div class="view-head">
-          <h1>${meta.h1}</h1>
-          <p>${meta.lede}</p>
-        </div>
-        ${connectionBar()}
-        ${panelFor(state, offer)}
-      </div>
-    </div>
-  `
+  const offerPicked = (file) => {
+    if (sendFile(file)) return
+    const target = note()
+    if (target) {
+      target.textContent = pairingState().sessionId
+        ? 'The other device is not paired yet, or another transfer is running.'
+        : 'Pair with another device first, then pick a file.'
+    }
+  }
+
+  main.querySelector('[data-action="choose"]')?.addEventListener('click', () => {
+    main.querySelector('#file-input')?.click()
+  })
+
+  const input = main.querySelector('#file-input')
+  input?.addEventListener('change', () => {
+    const file = input.files?.[0]
+    if (file) offerPicked(file)
+  })
+
+  const dropzone = main.querySelector('#dropzone')
+  if (dropzone) {
+    main.querySelector('#dropzone')?.addEventListener('dragover', (event) => {
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+      dropzone.dataset.over = 'true'
+    })
+    dropzone.addEventListener('dragleave', (event) => {
+      if (!dropzone.contains(event.relatedTarget)) dropzone.dataset.over = 'false'
+    })
+    dropzone.addEventListener('drop', (event) => {
+      event.preventDefault()
+      dropzone.dataset.over = 'false'
+      const file = event.dataTransfer?.files?.[0]
+      if (file) offerPicked(file)
+    })
+  }
+
+  main.querySelector('[data-action="accept"]')?.addEventListener('click', () => acceptOffer())
+  main.querySelector('[data-action="decline"]')?.addEventListener('click', () => declineOffer())
+  main.querySelector('[data-action="cancel"]')?.addEventListener('click', () => cancelTransfer())
+  main.querySelector('[data-action="reset"]')?.addEventListener('click', () => {
+    if (transferState().canSave && !globalThis.confirm('The received file is not saved yet. Discard it?')) return
+    resetTransfer()
+  })
+  main.querySelector('[data-action="save"]')?.addEventListener('click', () => saveFile())
+}
+
+export function transferView() {
+  const state = transferState()
+  const [h1, lede] = HEADINGS[state.phase] ?? HEADINGS.idle
 
   return {
-    title: meta.title,
-    announce: meta.announce,
-    html,
+    title: `PeerFleet: ${h1.toLowerCase()}`,
+    announce: lede,
+    html: `
+      <div class="page page--transfer">
+        <div class="container">
+          <div class="view-head">
+            <h1 id="transfer-title">${h1}</h1>
+            <p id="transfer-lede">${lede}</p>
+          </div>
+          ${connectionBar()}
+          <div id="transfer-panel" tabindex="-1">${panelFor(state)}</div>
+        </div>
+      </div>
+    `,
     mount(main) {
-      const navigate = (hash) => {
-        window.location.hash = hash
-      }
-      let teardown = null
+      let lastPhase = null
+      let lastKey = null
+      let lastSaved = ''
+      let seen = false
+      const titleEl = main.querySelector('#transfer-title')
+      const ledeEl = main.querySelector('#transfer-lede')
+      const panelEl = main.querySelector('#transfer-panel')
 
-      const unsubscribeBar = subscribe((pairing) => {
-        const bar = barValues(pairing)
-        const peerEl = main.querySelector('#connbar-peer')
-        const pathEl = main.querySelector('#connbar-path')
-        const chipEl = main.querySelector('#connbar-chip')
-        if (peerEl) peerEl.textContent = bar.peer
-        if (pathEl) pathEl.innerHTML = `${bar.path}${bar.demo ? ' <span class="connbar__qual">(demo)</span>' : ''}`
-        if (chipEl) chipEl.innerHTML = chip(bar.protocol[0], bar.protocol[1])
+      const blockDrop = (event) => event.preventDefault()
+      document.addEventListener('dragover', blockDrop)
+      document.addEventListener('drop', blockDrop)
+
+      const keyFor = (next) =>
+        [next.phase, next.canSave, next.savedName, next.error?.reason ?? '', next.offer?.id ?? '', next.digest].join('|')
+
+      const unsubscribeTransfer = subscribeTransfer((next) => {
+        const key = keyFor(next)
+        if (key !== lastKey) {
+          lastKey = key
+          panelEl.innerHTML = panelFor(next)
+          bindPanel(main)
+        }
+        if (next.phase !== lastPhase) {
+          lastPhase = next.phase
+          const [heading, text] = HEADINGS[next.phase] ?? HEADINGS.idle
+          titleEl.textContent = heading
+          ledeEl.textContent = text
+          document.title = `PeerFleet: ${heading.toLowerCase()}`
+          if (next.phase !== 'idle') announce(heading)
+          if (seen && next.phase !== 'idle') panelEl.focus({ preventScroll: true })
+        }
+        if (next.savedName && next.savedName !== lastSaved) announce(`Saved as ${next.savedName}`)
+        lastSaved = next.savedName
+        seen = true
+        updateProgress(main, next)
       })
 
-      if (state === 'idle') {
-        const dropzone = main.querySelector('#dropzone')
-        const input = main.querySelector('#file-input')
-
-        main.querySelector('[data-action="choose"]')?.addEventListener('click', () => {
-          input?.click()
-        })
-
-        input?.addEventListener('change', () => {
-          const file = input.files?.[0]
-          if (!file) return
-          chooseFile(file)
-          navigate('#/transfer/incoming')
-        })
-
-        const setOver = (over) => {
-          dropzone.dataset.over = over ? 'true' : 'false'
-        }
-
-        dropzone.addEventListener('dragover', (event) => {
-          event.preventDefault()
-          if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
-          setOver(true)
-        })
-
-        dropzone.addEventListener('dragleave', (event) => {
-          if (!dropzone.contains(event.relatedTarget)) setOver(false)
-        })
-
-        dropzone.addEventListener('drop', (event) => {
-          event.preventDefault()
-          setOver(false)
-          const file = event.dataTransfer?.files?.[0]
-          if (!file) return
-          chooseFile(file)
-          navigate('#/transfer/incoming')
-        })
-
-        const blockDrop = (event) => event.preventDefault()
-        document.addEventListener('dragover', blockDrop)
-        document.addEventListener('drop', blockDrop)
-        teardown = () => {
-          document.removeEventListener('dragover', blockDrop)
-          document.removeEventListener('drop', blockDrop)
-        }
-      }
-
-      if (state === 'incoming') {
-        main.querySelector('[data-action="accept"]')?.addEventListener('click', () => {
-          navigate('#/transfer/sending')
-        })
-        main.querySelector('[data-action="decline"]')?.addEventListener('click', () => {
-          navigate('#/transfer/declined')
-        })
-        main.querySelector('[data-action="pick"]')?.addEventListener('click', () => {
-          resetTransfer()
-          navigate('#/transfer')
-        })
-      }
-
-      if (state === 'sending' && offer) {
-        const progress = main.querySelector('#progress')
-        const pctEl = main.querySelector('#pct')
-        const sentEl = main.querySelector('#sent')
-        const speedEl = main.querySelector('#speed')
-        const etaEl = main.querySelector('#eta')
-        const total = Math.max(1, offer.size)
-        const started = performance.now()
-        let finished = false
-
-        const update = () => {
-          if (finished) return
-          const elapsed = performance.now() - started
-          const ratio = Math.min(1, elapsed / SIM_MS)
-          const pct = Math.round(ratio * 100)
-          const sent = Math.round(total * ratio)
-          progress.value = pct
-          progress.textContent = `${pct}%`
-          pctEl.textContent = `${pct}%`
-          sentEl.textContent = `${formatBytes(sent)} of ${formatBytes(total)}`
-          speedEl.textContent = formatRate(sent / Math.max(elapsed / 1000, 0.05))
-          etaEl.textContent =
-            ratio >= 1 ? 'Finalizing' : `ETA ${Math.max(1, Math.ceil((SIM_MS - elapsed) / 1000))}s`
-          if (ratio >= 1) {
-            finished = true
-            window.clearInterval(timer)
-            navigate('#/transfer/verifying')
-          }
-        }
-
-        const timer = window.setInterval(update, TICK_MS)
-        update()
-
-        main.querySelector('[data-action="cancel"]')?.addEventListener('click', () => {
-          finished = true
-          window.clearInterval(timer)
-          resetTransfer()
-          navigate('#/transfer')
-        })
-
-        teardown = () => {
-          finished = true
-          window.clearInterval(timer)
-        }
-      }
-
-      if (state === 'verifying' && offer) {
-        let alive = true
-        const timeouts = []
-        const wait = (ms) =>
-          new Promise((resolve) => {
-            timeouts.push(window.setTimeout(resolve, ms))
-          })
-
-        const run = async () => {
-          if (transfer.recorded) {
-            navigate('#/transfer/verified')
-            return
-          }
-
-          if (transfer.file) {
-            if (!globalThis.crypto?.subtle) {
-              navigate('#/transfer/failed')
-              return
-            }
-            try {
-              const buffer = await transfer.file.arrayBuffer()
-              const digest = await globalThis.crypto.subtle.digest('SHA-256', buffer)
-              transfer.digest = toHex(digest)
-            } catch {
-              if (alive) navigate('#/transfer/failed')
-              return
-            }
-          } else {
-            transfer.digest = SAMPLE_DIGEST
-          }
-
-          await wait(500)
-          await wait(400)
-          if (!alive) return
-          if (transfer.file) {
-            transfer.recorded = true
-            recordVerified(transfer.file.size)
-          }
-          navigate('#/transfer/verified')
-        }
-
-        run()
-        teardown = () => {
-          alive = false
-          timeouts.forEach((id) => window.clearTimeout(id))
-        }
-      }
-
-      if (state === 'verified' && offer) {
-        main.querySelector('[data-action="save"]')?.addEventListener('click', () => {
-          if (!transfer.file) return
-          const name = safeFilename(transfer.file.name)
-          const url = URL.createObjectURL(transfer.file)
-          const link = document.createElement('a')
-          link.href = url
-          link.download = name
-          link.rel = 'noopener'
-          document.body.append(link)
-          link.click()
-          link.remove()
-          window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-          const note = main.querySelector('#save-note')
-          if (note) note.textContent = `Saved ${name} to your downloads.`
-          announce(`Saved ${name} to your downloads.`)
-        })
-        main.querySelector('[data-action="reset"]')?.addEventListener('click', () => {
-          resetTransfer()
-          navigate('#/transfer')
-        })
-      }
-
-      if (state === 'failed' || state === 'declined') {
-        main.querySelector('[data-action="retry"]')?.addEventListener('click', () => {
-          navigate('#/transfer/incoming')
-        })
-        main.querySelector('[data-action="reset"]')?.addEventListener('click', () => {
-          resetTransfer()
-          navigate('#/transfer')
-        })
-      }
+      const unsubscribePairing = subscribe((pairing) => updateBar(main, pairing))
 
       return () => {
-        teardown?.()
-        unsubscribeBar()
+        document.removeEventListener('dragover', blockDrop)
+        document.removeEventListener('drop', blockDrop)
+        unsubscribeTransfer()
+        unsubscribePairing()
       }
     },
   }

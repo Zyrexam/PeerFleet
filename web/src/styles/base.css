@@ -272,7 +272,7 @@ button {
 }
 
 .chip--ok {
-  color: var(--accent);
+  color: var(--ok);
 }
 
 .chip--warn {

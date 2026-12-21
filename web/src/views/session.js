@@ -13,7 +13,7 @@ const COPY = {
   },
   expired: {
     title: 'This session has ended.',
-    lede: 'Ten minutes passed, or the session was cancelled. Start a fresh one to get a new code and a new ten-minute window.',
+    lede: 'Ten minutes passed, the session was cancelled, or the invite code does not open a session. Start a fresh one to get a new code and a new ten-minute window.',
     status: ['Expired', 'danger'],
     qrState: 'Session closed',
     qrCaption: 'This code no longer opens a room. Start a new session to get a fresh one.',
@@ -92,11 +92,12 @@ export function sessionView(variant = 'waiting') {
 
   const actions = isOpen
     ? `
-      <button class="btn btn--primary" type="button" data-action="copy"${hasInvite ? '' : ' hidden'}>
+      <a class="btn btn--primary" id="transfer-cta" href="#/transfer"${live?.status === 'paired' ? '' : ' hidden'}>Send a file</a>
+      <button class="btn btn--ghost" type="button" data-action="copy"${hasInvite ? '' : ' hidden'}>
         ${icon('copy', 16)}<span data-copy-label>Copy invite link</span>
       </button>
       <button class="btn btn--ghost" type="button" data-action="share" hidden>Share invite</button>
-      <button class="btn btn--ghost" type="button" data-action="retry"${live.status === 'failed' ? '' : ' hidden'}>Try again</button>
+      <button class="btn btn--ghost" type="button" data-action="retry"${['failed', 'reconnecting', 'offline'].includes(live.status) ? '' : ' hidden'}>Try again</button>
       <button class="btn btn--ghost" type="button" data-action="cancel">Cancel session</button>
     `
     : `
@@ -141,7 +142,7 @@ export function sessionView(variant = 'waiting') {
 
             <section class="qr" aria-labelledby="qr-title">
               <h2 class="visually-hidden" id="qr-title">Session QR code</h2>
-              <div class="qr__slot${isOpen ? '' : ' qr__slot--closed'}" id="qr-slot" role="img" aria-label="${qrLabel}">
+              <div class="qr__slot${live?.status === 'paired' ? ' qr__slot--paired' : isOpen ? '' : ' qr__slot--closed'}" id="qr-slot" role="img" aria-label="${qrLabel}">
                 <span class="qr__tick qr__tick--tl" aria-hidden="true"></span>
                 <span class="qr__tick qr__tick--tr" aria-hidden="true"></span>
                 <span class="qr__tick qr__tick--bl" aria-hidden="true"></span>
@@ -153,11 +154,6 @@ export function sessionView(variant = 'waiting') {
               <p class="qr__caption" id="qr-caption">${copy.qrCaption}</p>
             </section>
           </div>
-          ${
-            isOpen
-              ? `<p class="session__preview"><a href="#/transfer">Preview transfer screens</a>. <span>They run on mock state; following the link leaves this pairing session.</span></p>`
-              : ''
-          }
         </div>
       </div>
     `,
@@ -238,7 +234,18 @@ export function sessionView(variant = 'waiting') {
                   ? 'Scan to join'
                   : 'QR pending'
 
-        retryButton?.toggleAttribute('hidden', next.status !== 'failed')
+        const caption = main.querySelector('#qr-caption')
+        qrSlot?.classList.toggle('qr__slot--paired', next.status === 'paired')
+        main.querySelector('#transfer-cta')?.toggleAttribute('hidden', next.status !== 'paired')
+        if (next.status === 'paired') {
+          qrImage.hidden = true
+          qrCode.hidden = true
+          if (caption) caption.textContent = 'You are paired with the other device. Continue to the transfer screen.'
+        } else if (next.role === 'guest' && !next.qrDataUrl && caption) {
+          caption.textContent = 'You joined the host session. The host shares the link or shows the QR code.'
+        }
+
+        retryButton?.toggleAttribute('hidden', !['failed', 'reconnecting', 'offline'].includes(next.status))
         copyButton?.toggleAttribute('hidden', !inviteReady)
         shareButton?.toggleAttribute('hidden', !inviteReady || !canShare)
 

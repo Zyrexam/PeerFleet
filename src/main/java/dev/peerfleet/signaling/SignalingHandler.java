@@ -3,6 +3,10 @@ package dev.peerfleet.signaling;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.peerfleet.limits.IpConnectionLimiter;
+import dev.peerfleet.limits.IpRateLimiter;
+import dev.peerfleet.limits.PeerFleetHandshakeInterceptor;
+import dev.peerfleet.limits.ServerLimits;
 import java.io.IOException;
 import java.net.URI;
 import java.util.Optional;
@@ -26,20 +30,34 @@ public class SignalingHandler extends TextWebSocketHandler {
   private final ObjectMapper mapper;
   private final QrCodeService qrCodes;
   private final String baseUrl;
+  private final ServerLimits limits;
+  private final IpConnectionLimiter connections;
+  private final IpRateLimiter joinRateLimiter;
 
   public SignalingHandler(
       SessionStore sessions,
       ObjectMapper mapper,
       QrCodeService qrCodes,
-      @Value("${BASE_URL:}") String baseUrl) {
+      @Value("${BASE_URL:}") String baseUrl,
+      ServerLimits limits,
+      IpConnectionLimiter connections,
+      IpRateLimiter joinRateLimiter) {
     this.sessions = sessions;
     this.mapper = mapper;
     this.qrCodes = qrCodes;
     this.baseUrl = baseUrl;
+    this.limits = limits;
+    this.connections = connections;
+    this.joinRateLimiter = joinRateLimiter;
   }
 
   @Override
   public void handleTextMessage(WebSocketSession ws, TextMessage message) {
+    if (message.getPayloadLength() > limits.maxMessageBytes()) {
+      sendError(ws, "bad-request", "Message too large.");
+      close(ws, CloseStatus.TOO_BIG_TO_PROCESS);
+      return;
+    }
     JsonNode node;
     try {
       node = mapper.readTree(message.getPayload());
@@ -64,28 +82,37 @@ public class SignalingHandler extends TextWebSocketHandler {
       sendError(ws, "bad-request", "Already in a session.");
       return;
     }
-    Session session = sessions.create();
+    Optional<Session> created = sessions.create();
+    if (created.isEmpty()) {
+      sendError(ws, "full", "Server is at capacity.");
+      return;
+    }
+    Session session = created.get();
     sessions.addPeer(session, ws);
     ws.getAttributes().put(SESSION_ATTRIBUTE, session.id());
 
     String inviteUrl = inviteBase(ws) + "/?s=" + session.id();
-    ObjectNode created = mapper.createObjectNode()
+    ObjectNode createdMessage = mapper.createObjectNode()
         .put("type", "created")
         .put("sessionId", session.id())
         .put("inviteUrl", inviteUrl)
         .put("expiresAt", session.expiresAt().toEpochMilli());
     String qrDataUrl = qrCodes.toDataUrl(inviteUrl);
     if (qrDataUrl == null) {
-      created.putNull("qrDataUrl");
+      createdMessage.putNull("qrDataUrl");
     } else {
-      created.put("qrDataUrl", qrDataUrl);
+      createdMessage.put("qrDataUrl", qrDataUrl);
     }
-    send(ws, created);
+    send(ws, createdMessage);
   }
 
   private void handleJoin(WebSocketSession ws, JsonNode node) {
     if (currentSession(ws).isPresent()) {
       sendError(ws, "bad-request", "Already in a session.");
+      return;
+    }
+    if (!joinRateLimiter.tryAcquire(clientIp(ws))) {
+      sendError(ws, "bad-request", "Too many join attempts. Try again later.");
       return;
     }
     String sessionId = node.hasNonNull("sessionId") ? node.get("sessionId").asText() : null;
@@ -135,6 +162,7 @@ public class SignalingHandler extends TextWebSocketHandler {
 
   @Override
   public void afterConnectionClosed(WebSocketSession ws, CloseStatus status) {
+    connections.release(clientIp(ws));
     Optional<Session> found = currentSession(ws);
     if (found.isEmpty()) {
       return;
@@ -147,15 +175,12 @@ public class SignalingHandler extends TextWebSocketHandler {
 
   @Scheduled(fixedDelay = 30_000)
   public void sweepExpired() {
+    joinRateLimiter.purgeExpired();
     for (Session session : sessions.sweep()) {
       for (WebSocketSession peer : session.peers()) {
         sendError(peer, "expired", "Session expired.");
         peer.getAttributes().remove(SESSION_ATTRIBUTE);
-        try {
-          peer.close(CloseStatus.POLICY_VIOLATION.withReason("session expired"));
-        } catch (IOException e) {
-          log.debug("Failed to close expired session", e);
-        }
+        close(peer, CloseStatus.POLICY_VIOLATION.withReason("session expired"));
       }
     }
   }
@@ -203,6 +228,21 @@ public class SignalingHandler extends TextWebSocketHandler {
       }
     } catch (IOException e) {
       log.warn("Failed to send signaling message", e);
+    } catch (IllegalStateException e) {
+      log.debug("The peer closed while a signaling message was being sent", e);
     }
+  }
+
+  private void close(WebSocketSession ws, CloseStatus status) {
+    try {
+      ws.close(status);
+    } catch (IOException e) {
+      log.debug("Failed to close WebSocket", e);
+    }
+  }
+
+  private static String clientIp(WebSocketSession ws) {
+    Object ip = ws.getAttributes().get(PeerFleetHandshakeInterceptor.CLIENT_IP);
+    return ip instanceof String value ? value : "unknown";
   }
 }

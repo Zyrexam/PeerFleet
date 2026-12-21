@@ -7,6 +7,11 @@
   backdrop-filter: blur(8px);
 }
 
+#app:has(.page--session) .site-header,
+#app:has(.page--transfer) .site-header {
+  position: static;
+}
+
 .header__inner {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -19,6 +24,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 44px;
   color: var(--text);
   font-size: 16px;
   font-weight: 600;
@@ -39,6 +45,11 @@
 }
 
 .site-nav a:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
   color: var(--muted);
   font-size: 14px;
   text-decoration: none;

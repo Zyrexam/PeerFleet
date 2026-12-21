@@ -1,14 +1,30 @@
 export const PROTOCOL_VERSION = 1
 
-const KNOWN = new Set(['hello', 'offer', 'accept', 'decline', 'failed'])
+const KNOWN = new Set(['hello', 'offer', 'accept', 'decline', 'complete', 'verified', 'failed', 'cancel'])
 
 export function deviceName() {
   const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent
-  if (/Edg\//.test(ua)) return 'Edge'
-  if (/Firefox\//.test(ua)) return 'Firefox'
-  if (/Chrome\//.test(ua)) return 'Chrome'
-  if (/Safari\//.test(ua)) return 'Safari'
-  return 'Browser'
+  const browser = /Edg\//.test(ua)
+    ? 'Edge'
+    : /Firefox\//.test(ua)
+      ? 'Firefox'
+      : /Chrome\//.test(ua)
+        ? 'Chrome'
+        : /Safari\//.test(ua)
+          ? 'Safari'
+          : 'Browser'
+  const platform = /Windows/.test(ua)
+    ? 'Windows'
+    : /Android/.test(ua)
+      ? 'Android'
+      : /iPhone|iPad/.test(ua)
+        ? 'iOS'
+        : /Mac/.test(ua)
+          ? 'macOS'
+          : /Linux/.test(ua)
+            ? 'Linux'
+            : ''
+  return platform ? `${browser} on ${platform}` : browser
 }
 
 export function newPeerId() {
@@ -83,9 +99,16 @@ export function createControl({ channel, isHost = false, self = {}, onEvent } = 
         if (message.id === 'hello' && message.reason === 'unsupported-version') {
           status = 'unsupported'
           emit({ type: 'unsupported', version: remote?.version ?? null })
+          return
         }
+        handleTransferMessage(message)
         return
       }
+      case 'complete':
+      case 'verified':
+      case 'cancel':
+        handleTransferMessage(message)
+        return
       case 'offer': {
         const id = typeof message.id === 'string' ? message.id : null
         if (!id) return
@@ -160,12 +183,60 @@ export function createControl({ channel, isHost = false, self = {}, onEvent } = 
     return true
   }
 
+  function handleTransferMessage(message) {
+    const id = typeof message.id === 'string' ? message.id : null
+    if (!id) return
+    if (active?.id !== id && outgoing?.id !== id && incoming?.id !== id) return
+    if (message.type !== 'complete') {
+      if (active?.id === id) active = null
+      if (outgoing?.id === id) outgoing = null
+      if (incoming?.id === id) incoming = null
+    }
+    emit({
+      type: message.type,
+      id,
+      reason: message.reason == null ? null : String(message.reason),
+      hash: message.hash == null ? null : String(message.hash),
+      size: Number.isFinite(Number(message.size)) ? Number(message.size) : null,
+    })
+  }
+
+  function complete(id, hash, size) {
+    return send({ type: 'complete', id, hash, size })
+  }
+
+  function verified(id) {
+    const sent = send({ type: 'verified', id })
+    if (active?.id === id) active = null
+    return sent
+  }
+
+  function failed(id, reason) {
+    const sent = send({ type: 'failed', id, reason })
+    if (active?.id === id) active = null
+    if (outgoing?.id === id) outgoing = null
+    if (incoming?.id === id) incoming = null
+    return sent
+  }
+
+  function cancel(id, reason = 'cancelled') {
+    const sent = send({ type: 'cancel', id, reason })
+    if (active?.id === id) active = null
+    if (outgoing?.id === id) outgoing = null
+    if (incoming?.id === id) incoming = null
+    return sent
+  }
+
   return {
     start,
     receive,
     offer,
     accept,
     decline,
+    complete,
+    verified,
+    failed,
+    cancel,
     get status() {
       return status
     },

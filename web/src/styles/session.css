@@ -121,6 +121,11 @@
   border-color: var(--instrument-rule);
 }
 
+.qr__slot--paired {
+  aspect-ratio: auto;
+  padding-block: 14px;
+}
+
 .qr__slot--closed .qr__code {
   color: var(--instrument-muted);
 }
@@ -201,13 +206,17 @@
   font-size: 13px;
 }
 
-.session__preview a {
+.session__preview a:not(.btn) {
   color: var(--text);
   text-decoration-color: var(--line-strong);
 }
 
-.session__preview a:hover {
+.session__preview a:not(.btn):hover {
   text-decoration-color: var(--accent);
+}
+
+.session__preview .btn {
+  margin-right: 12px;
 }
 
 .unsupported {

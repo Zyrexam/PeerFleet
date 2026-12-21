@@ -51,7 +51,7 @@
 
   --danger: #ff8f7e;
   --warn: #f0b45a;
-  --ok: var(--accent);
+  --ok: #6fdcb0;
 
   --sans: "Albert Sans", "Segoe UI", system-ui, sans-serif;
   --mono: "Cascadia Code", ui-monospace, "SFMono-Regular", Consolas, monospace;

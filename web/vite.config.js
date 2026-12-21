@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 export default defineConfig({
   server: {
@@ -6,5 +6,8 @@ export default defineConfig({
       '/ws': { target: 'ws://localhost:3000', ws: true },
       '/config': 'http://localhost:3000',
     },
+  },
+  test: {
+    exclude: [...configDefaults.exclude, 'e2e/**'],
   },
 })

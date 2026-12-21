@@ -7,7 +7,7 @@ export function notFoundView() {
         <div class="container">
           <div class="view-head">
             <h1>Page not found.</h1>
-            <p>That route is not part of this preview. The home page still has everything.</p>
+            <p>That page does not exist. The home page still has everything.</p>
           </div>
           <a class="btn btn--primary" href="#/">Back to home</a>
         </div>

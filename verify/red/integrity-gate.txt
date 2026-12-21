@@ -1,0 +1,28 @@
+# made by 100x verify mutate
+# command: node verify/check.mjs
+# defect: web/src/lib/transfer-rules.js:2 condition: state.phase !== 'receiving' becomes true
+# exit: 1
+# digest: 9add578026cbe084
+FAIL  integrity-gate. a planted defect made the check fail at web/src/lib/transfer-rules.js:2: condition: state.phase !== 'receiving' becomes true (exit 1)
+Model PeerFleet receive-and-verify, 3 bytes. 16 states, 64 transitions, deepest path 0.
+Exhaustive. Every reachable state was visited, so a pass is a proof for this model and these bounds.
+  assumes the offer is 3 bytes, the sender announces 0, 2, 3 or 4, and each side may hash to d1 or d2
+  assumes a chunk length comes from ArrayBuffer.byteLength, so it is a whole number of bytes
+  assumes the data channel delivers chunks in order, with no loss, one transfer at a time
+  assumes every step that stays possible is eventually taken (strong fairness)
+  assumes receive is not tried with every kind of value: a chunk length is ArrayBuffer.byteLength, always a whole number of bytes and never negative, so zero, a negative and a fraction cannot arrive
+pass  inv:received-within-offer. 16 states checked, exhaustive
+pass  inv:verified-means-matched. 16 states checked, exhaustive
+pass  inv:hash-failure-is-honest. 16 states checked, exhaustive
+pass  guard:receive. 64 enabled and refused cases agree with the implementation, exhaustive
+FAIL  post:receive. received grows by the chunk, or stays when the chunk overflows (and 63 more). Steps: receive(1).
+pass  pinned:receive. every transition was already rejected by a postcondition or an invariant, so no field was asked about
+pass  values:receive. tried [1,2,3,4]. Some kinds of value are left out on purpose: a chunk length is ArrayBuffer.byteLength, always a whole number of bytes and never negative, so zero, a negative and a fraction cannot arrive
+pass  guard:verify. 16 enabled and refused cases agree with the implementation, every refusal an error, exhaustive
+pass  post:verify. 0 transitions checked, exhaustive
+pass  pinned:verify. the step never ran, so no field was asked about
+pass  pure. no apply changed its input
+pass  deadlock. every state has a step or is a stopping point, exhaustive
+FAIL  coverage. these steps were never possible in any reachable state: verify. Check the model, or mark one optional.
+FAIL  live:a-full-buffer-is-decided. vacuous. No reachable state satisfies from, so nothing was checked.
+FAIL  live:every-offer-completes. from {"phase":"receiving","received":0,"size":3,"completeSize":0,"digest":"d1","hash":"d1"} the run can stay away from to forever. It gets stuck at {"phase":"receiving","received":0,"size":3,"completeSize":0,"digest":"d1","hash":"d1"}.

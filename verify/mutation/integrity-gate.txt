@@ -1,0 +1,73 @@
+$ node verify/check.mjs
+mutate integrity-gate
+files web/src/lib/transfer-rules.js
+planted 58 edits, every one this command can make here.
+killed    58 (2 by a timeout). The check failed on a planted defect.
+survived  0. The check passed with the defect in place.
+invalid   0. The edit left code that does not parse, so it was not run.
+score     58 of 58 caught of the defects that ran, 100%. Without the 2 that only ran out of time: 56 of 58, 96.6%.
+
+What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
+A count is about the defects planted and says nothing about the ones that were not.
+Edits are single and come from a fixed list, so a defect that needs two is not measured.
+The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
+
+every defect
+  killed    web/src/lib/transfer-rules.js:2  condition: state.phase !== 'receiving' becomes true. exit 1
+  killed    web/src/lib/transfer-rules.js:2  condition: state.phase !== 'receiving' becomes false. exit 1
+  killed    web/src/lib/transfer-rules.js:2  compare: !== becomes ===. exit 1
+  killed    web/src/lib/transfer-rules.js:2  word: 'receiving' becomes 'failed'. exit 1
+  killed    web/src/lib/transfer-rules.js:2  word: 'receiving' becomes 'size-mismatch'. exit 1
+  killed    web/src/lib/transfer-rules.js:2  word: 'receiving' becomes 'hash-mismatch'. exit 1
+  killed    web/src/lib/transfer-rules.js:2  word: 'receiving' becomes 'verified'. exit 1
+  killed    web/src/lib/transfer-rules.js:3  arithmetic: + becomes -. timed out after 10 s
+  killed    web/src/lib/transfer-rules.js:4  condition: received > state.size becomes true. exit 1
+  killed    web/src/lib/transfer-rules.js:4  condition: received > state.size becomes false. timed out after 10 s
+  killed    web/src/lib/transfer-rules.js:4  compare: > becomes >=. exit 1
+  killed    web/src/lib/transfer-rules.js:4  word: 'failed' becomes 'receiving'. exit 1
+  killed    web/src/lib/transfer-rules.js:4  word: 'failed' becomes 'size-mismatch'. exit 1
+  killed    web/src/lib/transfer-rules.js:4  word: 'failed' becomes 'hash-mismatch'. exit 1
+  killed    web/src/lib/transfer-rules.js:4  word: 'failed' becomes 'verified'. exit 1
+  killed    web/src/lib/transfer-rules.js:4  word: 'size-mismatch' becomes 'receiving'. exit 1
+  killed    web/src/lib/transfer-rules.js:4  word: 'size-mismatch' becomes 'failed'. exit 1
+  killed    web/src/lib/transfer-rules.js:4  word: 'size-mismatch' becomes 'hash-mismatch'. exit 1
+  killed    web/src/lib/transfer-rules.js:4  word: 'size-mismatch' becomes 'verified'. exit 1
+  killed    web/src/lib/transfer-rules.js:9  condition: state.phase !== 'receiving' || state.received !== state.size becomes true. exit 1
+  killed    web/src/lib/transfer-rules.js:9  condition: state.phase !== 'receiving' || state.received !== state.size becomes false. exit 1
+  killed    web/src/lib/transfer-rules.js:9  operand: delete state.phase !== 'receiving' ||. exit 1
+  killed    web/src/lib/transfer-rules.js:9  operand: delete || state.received !== state.size. exit 1
+  killed    web/src/lib/transfer-rules.js:9  compare: !== becomes ===. exit 1
+  killed    web/src/lib/transfer-rules.js:9  word: 'receiving' becomes 'failed'. exit 1
+  killed    web/src/lib/transfer-rules.js:9  word: 'receiving' becomes 'size-mismatch'. exit 1
+  killed    web/src/lib/transfer-rules.js:9  word: 'receiving' becomes 'hash-mismatch'. exit 1
+  killed    web/src/lib/transfer-rules.js:9  word: 'receiving' becomes 'verified'. exit 1
+  killed    web/src/lib/transfer-rules.js:9  logic: || becomes &&. exit 1
+  killed    web/src/lib/transfer-rules.js:9  compare: !== becomes ===. exit 1
+  killed    web/src/lib/transfer-rules.js:10  throw: delete throw new Error('Not ready to verify'). exit 1
+  killed    web/src/lib/transfer-rules.js:10  throw: throw new Error('Not ready to verify') becomes return state;. exit 1
+  killed    web/src/lib/transfer-rules.js:12  condition: state.completeSize !== state.received becomes true. exit 1
+  killed    web/src/lib/transfer-rules.js:12  condition: state.completeSize !== state.received becomes false. exit 1
+  killed    web/src/lib/transfer-rules.js:12  compare: !== becomes ===. exit 1
+  killed    web/src/lib/transfer-rules.js:12  word: 'failed' becomes 'receiving'. exit 1
+  killed    web/src/lib/transfer-rules.js:12  word: 'failed' becomes 'size-mismatch'. exit 1
+  killed    web/src/lib/transfer-rules.js:12  word: 'failed' becomes 'hash-mismatch'. exit 1
+  killed    web/src/lib/transfer-rules.js:12  word: 'failed' becomes 'verified'. exit 1
+  killed    web/src/lib/transfer-rules.js:12  word: 'size-mismatch' becomes 'receiving'. exit 1
+  killed    web/src/lib/transfer-rules.js:12  word: 'size-mismatch' becomes 'failed'. exit 1
+  killed    web/src/lib/transfer-rules.js:12  word: 'size-mismatch' becomes 'hash-mismatch'. exit 1
+  killed    web/src/lib/transfer-rules.js:12  word: 'size-mismatch' becomes 'verified'. exit 1
+  killed    web/src/lib/transfer-rules.js:13  condition: state.hash !== state.digest becomes true. exit 1
+  killed    web/src/lib/transfer-rules.js:13  condition: state.hash !== state.digest becomes false. exit 1
+  killed    web/src/lib/transfer-rules.js:13  compare: !== becomes ===. exit 1
+  killed    web/src/lib/transfer-rules.js:13  word: 'failed' becomes 'receiving'. exit 1
+  killed    web/src/lib/transfer-rules.js:13  word: 'failed' becomes 'size-mismatch'. exit 1
+  killed    web/src/lib/transfer-rules.js:13  word: 'failed' becomes 'hash-mismatch'. exit 1
+  killed    web/src/lib/transfer-rules.js:13  word: 'failed' becomes 'verified'. exit 1
+  killed    web/src/lib/transfer-rules.js:13  word: 'hash-mismatch' becomes 'receiving'. exit 1
+  killed    web/src/lib/transfer-rules.js:13  word: 'hash-mismatch' becomes 'failed'. exit 1
+  killed    web/src/lib/transfer-rules.js:13  word: 'hash-mismatch' becomes 'size-mismatch'. exit 1
+  killed    web/src/lib/transfer-rules.js:13  word: 'hash-mismatch' becomes 'verified'. exit 1
+  killed    web/src/lib/transfer-rules.js:14  word: 'verified' becomes 'receiving'. exit 1
+  killed    web/src/lib/transfer-rules.js:14  word: 'verified' becomes 'failed'. exit 1
+  killed    web/src/lib/transfer-rules.js:14  word: 'verified' becomes 'size-mismatch'. exit 1
+  killed    web/src/lib/transfer-rules.js:14  word: 'verified' becomes 'hash-mismatch'. exit 1

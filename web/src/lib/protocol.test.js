@@ -124,4 +124,34 @@ describe('createControl', () => {
     expect(events).toEqual([])
     expect(control.active).toBeNull()
   })
+
+  it('relays complete and cancel for the active transfer', () => {
+    const { channel, control, events } = setup()
+    channel.receive({ type: 'offer', id: 't1', name: 'a', size: 2 })
+    control.accept('t1')
+
+    channel.receive({ type: 'complete', id: 't1', hash: 'abc', size: 2 })
+    expect(events.at(-1)).toEqual({ type: 'complete', id: 't1', reason: null, hash: 'abc', size: 2 })
+
+    channel.receive({ type: 'cancel', id: 't1', reason: 'stalled' })
+    expect(events.at(-1)).toMatchObject({ type: 'cancel', id: 't1', reason: 'stalled' })
+    expect(control.active).toBeNull()
+  })
+
+  it('ignores terminal messages for unknown transfer ids', () => {
+    const { channel, events } = setup()
+    channel.receive({ type: 'verified', id: 'ghost' })
+    channel.receive({ type: 'cancel', id: 'ghost' })
+    expect(events).toEqual([])
+  })
+
+  it('sends verified and clears the active transfer', () => {
+    const { channel, control } = setup()
+    channel.receive({ type: 'offer', id: 't1', name: 'a', size: 1 })
+    control.accept('t1')
+
+    expect(control.verified('t1')).toBe(true)
+    expect(channel.sent.at(-1)).toEqual({ type: 'verified', id: 't1' })
+    expect(control.active).toBeNull()
+  })
 })

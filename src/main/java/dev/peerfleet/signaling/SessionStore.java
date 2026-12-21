@@ -16,24 +16,31 @@ public class SessionStore {
 
   private final Duration ttl;
   private final int maxPeers;
+  private final int maxSessions;
   private final Clock clock;
   private final SecureRandom random = new SecureRandom();
   private final Map<String, Session> sessions = new ConcurrentHashMap<>();
 
-  public SessionStore(Duration ttl, int maxPeers, Clock clock) {
+  public SessionStore(Duration ttl, int maxPeers, int maxSessions, Clock clock) {
     this.ttl = ttl;
     this.maxPeers = maxPeers;
+    this.maxSessions = maxSessions;
     this.clock = clock;
   }
 
-  public Session create() {
-    byte[] bytes = new byte[9];
-    random.nextBytes(bytes);
-    String id = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    Instant now = clock.instant();
-    Session session = new Session(id, now, now.plus(ttl));
-    sessions.put(id, session);
-    return session;
+  public Optional<Session> create() {
+    synchronized (sessions) {
+      if (sessions.size() >= maxSessions) {
+        return Optional.empty();
+      }
+      byte[] bytes = new byte[9];
+      random.nextBytes(bytes);
+      String id = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+      Instant now = clock.instant();
+      Session session = new Session(id, now, now.plus(ttl));
+      sessions.put(id, session);
+      return Optional.of(session);
+    }
   }
 
   public Optional<Session> get(String id) {
@@ -52,10 +59,9 @@ public class SessionStore {
   }
 
   public boolean addPeer(Session session, WebSocketSession peer) {
-    if (session.peers().size() >= maxPeers) {
+    if (!session.tryAddPeer(peer, maxPeers)) {
       return false;
     }
-    session.peers().add(peer);
     touch(session);
     return true;
   }

@@ -25,10 +25,10 @@ export function siteFooter() {
       <div class="container footer__inner">
         <div>
           <p class="footer__tag">Browser-only. Nothing to install.</p>
-          <p class="footer__meta">Interface preview. Pairing is live; file transfer is still a mock.</p>
+          <p class="footer__meta">Pairing and file transfer are live. Sessions stay in memory and expire.</p>
         </div>
         <p class="footer__browsers">
-          Runs in Chrome, Edge, Firefox and Safari. iOS Safari is best effort.
+          Runs in Chrome and Edge today. Firefox and Safari are best effort, iOS Safari most of all.
         </p>
       </div>
     </footer>

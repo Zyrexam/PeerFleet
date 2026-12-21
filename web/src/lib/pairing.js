@@ -53,6 +53,21 @@ export function pairingState() {
   return snapshot()
 }
 
+export function pairingControl() {
+  return control
+}
+
+export function pairingDataChannel() {
+  return peer?.channels().data ?? null
+}
+
+const controlListeners = new Set()
+
+export function subscribeControl(listener) {
+  controlListeners.add(listener)
+  return () => controlListeners.delete(listener)
+}
+
 function paired() {
   return state.peerState === 'connected' || state.peerState === 'paired'
 }
@@ -140,6 +155,10 @@ export function pair({ sessionId = null, role = 'host' } = {}) {
 
 export function retry() {
   if (!client) return
+  if (state.status === 'offline' || state.status === 'expired' || state.status === 'pairing-expired') {
+    pair({ sessionId: state.sessionId, role: state.role })
+    return
+  }
   connectPeer()
 }
 
@@ -237,6 +256,7 @@ function setupControl() {
       } else if (event.type === 'unsupported') {
         update({ protocol: { status: 'unsupported', remote: null } })
       }
+      for (const listener of controlListeners) listener(event)
     },
   })
   control.start()

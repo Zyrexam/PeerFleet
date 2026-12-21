@@ -197,7 +197,7 @@ export function homeView() {
                     autocomplete="off"
                     autocapitalize="off"
                     spellcheck="false"
-                    placeholder="Paste an invite link"
+                    placeholder="Paste an invite link or code"
                     aria-describedby="invite-error"
                   />
                   <button class="btn btn--secondary" type="submit">Join</button>

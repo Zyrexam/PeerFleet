@@ -95,10 +95,17 @@
 }
 
 .fileline--transfer {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--line);
+}
+
+.fileline--transfer .fileline__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .offer__icon {
@@ -112,7 +119,6 @@
   align-items: center;
   gap: 12px 16px;
   padding-block: 16px;
-  border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
 

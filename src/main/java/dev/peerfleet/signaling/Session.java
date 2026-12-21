@@ -34,6 +34,15 @@ public class Session {
     return peers;
   }
 
+  boolean tryAddPeer(WebSocketSession peer, int maxPeers) {
+    synchronized (peers) {
+      if (peers.size() >= maxPeers) {
+        return false;
+      }
+      return peers.add(peer);
+    }
+  }
+
   void expireAt(Instant instant) {
     this.expiresAt = instant;
   }

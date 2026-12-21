@@ -3,6 +3,8 @@ target/
 .env
 *.log
 .DS_Store
+test-results/
+playwright-report/
 AGENTS.md
 spec.md
 PRODUCT.md

@@ -1,10 +1,7 @@
 // Routes: #/ (home), #/session, #/session/expired, #/session/full,
-// #/unsupported, #/transfer, #/transfer/incoming, #/transfer/sending,
-// #/transfer/verifying, #/transfer/verified, #/transfer/failed,
-// #/transfer/declined, #/transfer/disconnected, #/transfer/relay-failed,
-// #/transfer/save-failed, #/transfer/rate-limited. Non-route hashes
-// (#how-it-works, #privacy, #faq) scroll to a home section and leave the
-// current view alone when it is present.
+// #/unsupported, #/transfer. Non-route hashes (#how-it-works, #privacy,
+// #faq) scroll to a home section and leave the current view alone when it
+// is present.
 import { siteHeader, siteFooter } from './shell.js'
 import { homeView } from './views/home.js'
 import { sessionView } from './views/session.js'
@@ -19,17 +16,7 @@ const routes = {
   '/session/expired': () => sessionView('expired'),
   '/session/full': () => sessionView('full'),
   '/unsupported': () => unsupportedView(missingCapabilities()),
-  '/transfer': () => transferView('idle'),
-  '/transfer/incoming': () => transferView('incoming'),
-  '/transfer/sending': () => transferView('sending'),
-  '/transfer/verifying': () => transferView('verifying'),
-  '/transfer/verified': () => transferView('verified'),
-  '/transfer/failed': () => transferView('failed'),
-  '/transfer/declined': () => transferView('declined'),
-  '/transfer/disconnected': () => transferView('disconnected'),
-  '/transfer/relay-failed': () => transferView('relay-failed'),
-  '/transfer/save-failed': () => transferView('save-failed'),
-  '/transfer/rate-limited': () => transferView('rate-limited'),
+  '/transfer': transferView,
 }
 
 export function startRouter(app) {
