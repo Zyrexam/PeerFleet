@@ -133,6 +133,20 @@ function reasonText(state) {
   return REASONS[state.error?.reason] ?? 'The transfer stopped unexpectedly.'
 }
 
+function speedRows(state) {
+  if (!state.elapsedMs) return ''
+  return `
+    <div class="result__row">
+      <dt>Time</dt>
+      <dd class="mono">${(state.elapsedMs / 1000).toFixed(1)} s</dd>
+    </div>
+    <div class="result__row">
+      <dt>Average</dt>
+      <dd class="mono">${formatRate(state.averageRate)}</dd>
+    </div>
+  `
+}
+
 function panelFor(state) {
   switch (state.phase) {
     case 'offering':
@@ -214,6 +228,7 @@ function panelFor(state) {
               <dt>SHA-256</dt>
               <dd><span class="digest mono">${escapeHtml(state.digest)}</span></dd>
             </div>
+            ${speedRows(state)}
           </dl>
           <div class="actions">
             ${
@@ -236,6 +251,7 @@ function panelFor(state) {
       return `
         <section class="transfer-panel" aria-label="Transfer details">
           ${fileLine(state.offer)}
+          <dl class="result">${speedRows(state)}</dl>
           <div class="actions">
             <button class="btn btn--primary" type="button" data-action="reset">Send another file</button>
           </div>

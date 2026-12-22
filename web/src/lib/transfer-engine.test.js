@@ -23,6 +23,7 @@ const env = vi.hoisted(() => {
 vi.mock('./pairing.js', () => ({
   pairingControl: () => env.control,
   pairingDataChannel: () => env.dataChannel,
+  pairingMaxMessageSize: () => env.maxMessageSize ?? null,
   subscribe: (listener) => {
     env.listeners.pairing.push(listener)
     return () => {}

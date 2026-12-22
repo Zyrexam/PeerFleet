@@ -6,6 +6,7 @@ import { receiveChunk, verifyOutcome } from './transfer-rules.js'
 import {
   pairingControl,
   pairingDataChannel,
+  pairingMaxMessageSize,
   subscribe as subscribePairing,
   subscribeControl,
 } from './pairing.js'
@@ -26,6 +27,8 @@ const state = {
   savedName: '',
   saveMode: null,
   error: null,
+  elapsedMs: 0,
+  averageRate: 0,
 }
 
 let file = null
@@ -192,10 +195,14 @@ async function startSending() {
   }
   startedAt = performance.now()
   hasher = createHasher()
+  const maxMessageSize = pairingMaxMessageSize()
   sender = createSender({
     channel: dataChannel,
     file,
     hasher,
+    chunkSize: maxMessageSize
+      ? Math.min(256 * 1024, Math.max(16 * 1024, maxMessageSize))
+      : undefined,
     onProgress(event) {
       update({ sent: event.sent, rate: event.rate, eta: event.eta })
     },
@@ -308,7 +315,15 @@ async function maybeVerify() {
   sink = null
   pairingControl()?.verified(id)
   recordVerified(received)
-  update({ phase: 'verified', digest, canSave, savedName })
+  const elapsedMs = Math.max(0, performance.now() - startedAt)
+  update({
+    phase: 'verified',
+    digest,
+    canSave,
+    savedName,
+    elapsedMs,
+    averageRate: elapsedMs > 0 ? received / (elapsedMs / 1000) : 0,
+  })
 }
 
 async function failTransfer(id, reason) {
@@ -353,6 +368,8 @@ export async function resetTransfer() {
     savedName: '',
     saveMode: null,
     error: null,
+    elapsedMs: 0,
+    averageRate: 0,
   })
 }
 
@@ -415,7 +432,14 @@ function handleControl(event) {
       }
       break
     case 'verified':
-      if (state.direction === 'sender') update({ phase: 'done' })
+      if (state.direction === 'sender') {
+        const elapsedMs = Math.max(0, performance.now() - startedAt)
+        update({
+          phase: 'done',
+          elapsedMs,
+          averageRate: elapsedMs > 0 ? state.total / (elapsedMs / 1000) : 0,
+        })
+      }
       break
     case 'failed':
       if (state.offer?.id === event.id) void stopWith('failed', event.reason)

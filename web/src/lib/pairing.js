@@ -4,7 +4,7 @@ import { createControl, deviceName, newPeerId } from './protocol.js'
 import { SESSION_TTL, clearSession, inviteLink, startSession } from '../state.js'
 
 const listeners = new Set()
-const REUSABLE = new Set(['waiting', 'connecting', 'connected', 'paired', 'reconnecting', 'failed'])
+const REUSABLE = new Set(['waiting', 'waiting-approval', 'connecting', 'connected', 'paired', 'reconnecting', 'failed'])
 const SELF = { name: deviceName(), peerId: newPeerId() }
 
 const state = {
@@ -19,6 +19,8 @@ const state = {
   peerState: null,
   protocol: null,
   error: null,
+  joinRequests: [],
+  pendingRequestId: null,
 }
 
 let client = null
@@ -31,6 +33,7 @@ let pairingExpired = false
 function snapshot() {
   return {
     ...state,
+    joinRequests: state.joinRequests.map((request) => ({ ...request })),
     protocol: state.protocol
       ? { ...state.protocol, remote: state.protocol.remote ? { ...state.protocol.remote } : null }
       : null,
@@ -59,6 +62,18 @@ export function pairingControl() {
 
 export function pairingDataChannel() {
   return peer?.channels().data ?? null
+}
+
+export function pairingMaxMessageSize() {
+  return peer?.maxMessageSize() ?? null
+}
+
+export function approveJoin(requestId) {
+  client?.approve(requestId)
+}
+
+export function declineJoin(requestId) {
+  client?.decline(requestId)
 }
 
 const controlListeners = new Set()
@@ -114,6 +129,8 @@ export function leave() {
     peerState: null,
     protocol: null,
     error: null,
+    joinRequests: [],
+    pendingRequestId: null,
   })
 }
 
@@ -136,6 +153,8 @@ export function pair({ sessionId = null, role = 'host' } = {}) {
     inviteUrl: guest && sessionId ? inviteLink(sessionId) : '',
     expiresAt: Date.now() + SESSION_TTL,
     ttl: SESSION_TTL,
+    joinRequests: [],
+    pendingRequestId: null,
   })
 
   const gen = generation
@@ -148,7 +167,7 @@ export function pair({ sessionId = null, role = 'host' } = {}) {
     },
   })
   client.connect()
-  if (guest) client.join(sessionId)
+  if (guest) client.join(sessionId, SELF.name)
   else client.create()
   timer = window.setInterval(tick, 1000)
 }
@@ -184,11 +203,27 @@ function handleMessage(message) {
       break
     case 'joined':
       setExpiry(message.expiresAt)
-      update({ sessionId: message.sessionId, inviteUrl: inviteLink(message.sessionId) })
+      update({ sessionId: message.sessionId, inviteUrl: inviteLink(message.sessionId), pendingRequestId: null })
       startSession(message.sessionId, 'guest')
       connectPeer()
       break
+    case 'join-pending':
+      setExpiry(message.expiresAt)
+      update({ pendingRequestId: message.requestId, status: 'waiting-approval' })
+      break
+    case 'join-request':
+      update({
+        joinRequests: [
+          ...state.joinRequests,
+          { id: message.requestId, name: message.name, expiresAt: message.expiresAt },
+        ],
+      })
+      break
+    case 'join-cancelled':
+      update({ joinRequests: state.joinRequests.filter((request) => request.id !== message.requestId) })
+      break
     case 'peer-joined':
+      update({ joinRequests: [] })
       connectPeer()
       break
     case 'signal':
@@ -202,6 +237,8 @@ function handleMessage(message) {
       break
     case 'error':
       if (message.code === 'full') update({ status: 'full' })
+      else if (message.code === 'declined') update({ status: 'declined' })
+      else if (message.code === 'busy') update({ status: 'busy' })
       else if (message.code === 'expired' || message.code === 'not-found') {
         pairingExpired = true
         update({ status: paired() ? 'pairing-expired' : 'expired' })

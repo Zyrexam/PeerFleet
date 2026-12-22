@@ -1,11 +1,11 @@
 import { announce, chip, copyText, escapeHtml, icon } from '../ui.js'
-import { leave, pair, pairingState, retry, subscribe } from '../lib/pairing.js'
+import { approveJoin, declineJoin, leave, pair, pairingState, retry, subscribe } from '../lib/pairing.js'
 import { getSession, inviteLink, sessionRemaining, takePendingJoin } from '../state.js'
 
 const COPY = {
   waiting: {
     title: 'Pair this device.',
-    lede: 'Share the link or the code. The first browser to open it joins, and the room holds two peers for ten minutes.',
+    lede: 'Share the link or the code. A device that opens it waits here until you accept it, and the room holds two peers for ten minutes.',
     status: ['Waiting for the other device', 'warn'],
     qrState: 'QR pending',
     qrCaption:
@@ -30,6 +30,7 @@ const COPY = {
 const STATUS = {
   idle: ['Not connected', 'neutral'],
   waiting: ['Waiting for the other device', 'warn'],
+  'waiting-approval': ['Waiting for the host', 'warn'],
   connecting: ['Connecting', 'warn'],
   connected: ['Connected', 'ok'],
   paired: ['Paired', 'ok'],
@@ -39,6 +40,8 @@ const STATUS = {
   expired: ['Expired', 'danger'],
   'pairing-expired': ['Pairing session expired', 'danger'],
   full: ['Room full', 'danger'],
+  declined: ['Join declined', 'danger'],
+  busy: ['Another device joined', 'danger'],
 }
 
 function formatClock(ms) {
@@ -136,6 +139,7 @@ export function sessionView(variant = 'waiting') {
                   <dd><span id="session-status">${chip(statusLabel, statusTone)}</span><span class="session__route" id="session-route">${isOpen && live.route ? (live.route === 'relay' ? 'Relay path' : 'Direct path') : ''}</span></dd>
                 </div>
               </dl>
+              <div class="join-requests" id="join-requests" aria-live="polite" hidden></div>
               <div class="panel__actions">${actions}</div>
               <p class="session__feedback" id="copy-status" aria-live="polite"></p>
             </section>
@@ -190,10 +194,12 @@ export function sessionView(variant = 'waiting') {
       const qrSlot = main.querySelector('#qr-slot')
       const feedback = main.querySelector('#copy-status')
       const routeEl = main.querySelector('#session-route')
+      const requestsEl = main.querySelector('#join-requests')
       const retryButton = main.querySelector('[data-action="retry"]')
       const copyButton = main.querySelector('[data-action="copy"]')
       const shareButton = main.querySelector('[data-action="share"]')
       const canShare = typeof navigator.share === 'function'
+      let lastRequestCount = 0
 
       pair(inviteTarget())
 
@@ -201,6 +207,7 @@ export function sessionView(variant = 'waiting') {
         if (!alive) return
         const nextCode = next.sessionId
         const inviteReady = Boolean(nextCode && next.inviteUrl)
+        const requests = next.joinRequests ?? []
 
         codeEl.textContent = nextCode ?? 'Connecting…'
         linkEl.textContent = inviteReady ? next.inviteUrl : 'Waiting for the signaling server'
@@ -212,8 +219,6 @@ export function sessionView(variant = 'waiting') {
           qrImage.hidden = false
           qrCode.hidden = true
           qrSlot?.setAttribute('aria-label', 'QR code for the invite link')
-          const caption = main.querySelector('#qr-caption')
-          if (caption) caption.textContent = 'Scan with the other device, or open the invite link on it.'
         }
 
         clock.textContent = formatClock(next.expiresAt ? Math.max(0, next.expiresAt - Date.now()) : 0)
@@ -223,16 +228,45 @@ export function sessionView(variant = 'waiting') {
         routeEl.textContent =
           next.route === 'relay' ? 'Relay path' : next.route === 'direct' ? 'Direct path' : ''
 
+        if (requestsEl) {
+          requestsEl.hidden = requests.length === 0
+          requestsEl.innerHTML = requests
+            .map(
+              (request) => `
+                <div class="join-request" data-request-id="${escapeHtml(request.id)}">
+                  <div class="join-request__copy">
+                    <p class="join-request__name">${escapeHtml(request.name || 'A device')}</p>
+                    <p class="join-request__meta">wants to join this session</p>
+                  </div>
+                  <div class="join-request__actions">
+                    <button class="btn btn--primary" type="button" data-action="approve">Accept</button>
+                    <button class="btn btn--ghost" type="button" data-action="decline">Decline</button>
+                  </div>
+                </div>`,
+            )
+            .join('')
+          if (requests.length > lastRequestCount) {
+            announce(requests.length === 1 ? 'A device wants to join' : `${requests.length} devices want to join`)
+          }
+          lastRequestCount = requests.length
+        }
+
         qrState.textContent =
           next.status === 'paired'
             ? 'Paired'
-            : next.status === 'pairing-expired' || next.status === 'expired'
-              ? 'Expired'
-              : next.status === 'offline'
-                ? 'Server offline'
-                : next.qrDataUrl
-                  ? 'Scan to join'
-                  : 'QR pending'
+            : next.status === 'waiting-approval'
+              ? 'Waiting for approval'
+              : next.status === 'declined'
+                ? 'Declined'
+                : next.status === 'busy'
+                  ? 'Room taken'
+                  : next.status === 'pairing-expired' || next.status === 'expired'
+                    ? 'Expired'
+                    : next.status === 'offline'
+                      ? 'Server offline'
+                      : next.qrDataUrl
+                          ? 'Scan to join'
+                          : 'QR pending'
 
         const caption = main.querySelector('#qr-caption')
         qrSlot?.classList.toggle('qr__slot--paired', next.status === 'paired')
@@ -240,9 +274,20 @@ export function sessionView(variant = 'waiting') {
         if (next.status === 'paired') {
           qrImage.hidden = true
           qrCode.hidden = true
-          if (caption) caption.textContent = 'You are paired with the other device. Continue to the transfer screen.'
-        } else if (next.role === 'guest' && !next.qrDataUrl && caption) {
-          caption.textContent = 'You joined the host session. The host shares the link or shows the QR code.'
+        } else {
+          qrImage.hidden = !next.qrDataUrl
+          qrCode.hidden = Boolean(next.qrDataUrl)
+        }
+        const captions = {
+          paired: 'You are paired with the other device. Continue to the transfer screen.',
+          'waiting-approval': 'The host has to accept this device before it can pair.',
+          declined: 'The host declined this device. Ask for a new invite or start your own session.',
+          busy: 'Another device was accepted first. Ask for a new invite.',
+          expired: 'This invite no longer opens a session. Start a new session to get a fresh one.',
+        }
+        if (caption && captions[next.status]) caption.textContent = captions[next.status]
+        else if (caption && next.role === 'guest' && next.status === 'waiting') {
+          caption.textContent = 'Waiting for the host. The host shares the link or shows the QR code.'
         }
 
         retryButton?.toggleAttribute('hidden', !['failed', 'reconnecting', 'offline'].includes(next.status))
@@ -251,6 +296,15 @@ export function sessionView(variant = 'waiting') {
 
         if (next.status !== lastStatus) {
           if (next.status === 'paired') announce('Paired with the other device')
+          if (next.status === 'waiting-approval') announce('Waiting for the host to accept this device')
+          if (next.status === 'declined') {
+            announce('The host declined this device')
+            feedback.textContent = 'The host declined this device. Ask for a new invite.'
+          }
+          if (next.status === 'busy') {
+            announce('Another device was accepted first')
+            feedback.textContent = 'Another device was accepted first. Ask for a new invite.'
+          }
           if (next.status === 'failed') {
             announce('Connection failed')
             feedback.textContent =
@@ -273,6 +327,14 @@ export function sessionView(variant = 'waiting') {
       }
 
       const unsubscribe = subscribe(render)
+
+      requestsEl?.addEventListener('click', (event) => {
+        const button = event.target.closest('button[data-action]')
+        const row = button?.closest('[data-request-id]')
+        if (!row) return
+        if (button.dataset.action === 'approve') approveJoin(row.dataset.requestId)
+        else declineJoin(row.dataset.requestId)
+      })
 
       const clockTimer = window.setInterval(() => {
         const next = pairingState()

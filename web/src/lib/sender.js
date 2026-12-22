@@ -4,7 +4,7 @@ export const LOW_WATER = 1024 * 1024
 
 const PROGRESS_MS = 100
 
-export function createSender({ channel, file, hasher, onProgress } = {}) {
+export function createSender({ channel, file, hasher, onProgress, chunkSize = CHUNK_SIZE } = {}) {
   let cancelled = false
   let drainResolve = null
 
@@ -33,7 +33,7 @@ export function createSender({ channel, file, hasher, onProgress } = {}) {
       if (channel.bufferedAmount > HIGH_WATER) await waitForDrain()
       if (cancelled) break
 
-      const chunk = await file.slice(sent, sent + CHUNK_SIZE).arrayBuffer()
+      const chunk = await file.slice(sent, sent + chunkSize).arrayBuffer()
       if (cancelled) break
       if (hasher) await hasher.update(chunk)
       channel.send(chunk)

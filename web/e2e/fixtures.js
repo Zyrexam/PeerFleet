@@ -15,6 +15,7 @@ export const test = base.extend({
       const code = (await codeEl.textContent()).trim()
 
       await guest.goto(`/?s=${code}`)
+      await host.locator('#join-requests button[data-action="approve"]').click()
       await expect(host.locator('#session-status')).toContainText('Paired', { timeout: 60_000 })
       await expect(guest.locator('#session-status')).toContainText('Paired', { timeout: 60_000 })
 

@@ -58,6 +58,15 @@ describe('createSender', () => {
     expect(joined(channel.chunks)).toEqual(bytes)
   })
 
+  it('sends in the chunk size it is given', async () => {
+    const bytes = new Uint8Array(100 * 1024)
+    const channel = new FakeChannel()
+
+    await createSender({ channel, file: fakeFile(bytes), chunkSize: 32 * 1024 }).start()
+
+    expect(channel.chunks.map((chunk) => chunk.length)).toEqual([32 * 1024, 32 * 1024, 32 * 1024, 4 * 1024])
+  })
+
   it('reports progress with speed and ETA', async () => {
     const bytes = new Uint8Array(200 * 1024)
     const progress = []

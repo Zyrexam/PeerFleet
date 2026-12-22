@@ -10,6 +10,7 @@ import dev.peerfleet.limits.ServerLimits;
 import java.io.IOException;
 import java.net.URI;
 import java.util.Optional;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,6 +26,9 @@ public class SignalingHandler extends TextWebSocketHandler {
 
   private static final Logger log = LoggerFactory.getLogger(SignalingHandler.class);
   private static final String SESSION_ATTRIBUTE = "peerSessionId";
+  private static final String PENDING_SESSION_ATTRIBUTE = "pendingSessionId";
+  private static final String PENDING_REQUEST_ATTRIBUTE = "pendingRequestId";
+  private static final int MAX_DEVICE_NAME = 48;
 
   private final SessionStore sessions;
   private final ObjectMapper mapper;
@@ -71,6 +75,8 @@ public class SignalingHandler extends TextWebSocketHandler {
     switch (node.get("type").asText()) {
       case "create" -> handleCreate(ws);
       case "join" -> handleJoin(ws, node);
+      case "approve" -> handleApprove(ws, node);
+      case "decline" -> handleDecline(ws, node);
       case "signal" -> handleSignal(ws, node);
       case "leave" -> handleLeave(ws);
       default -> sendError(ws, "bad-request", "Unknown message type.");
@@ -107,7 +113,7 @@ public class SignalingHandler extends TextWebSocketHandler {
   }
 
   private void handleJoin(WebSocketSession ws, JsonNode node) {
-    if (currentSession(ws).isPresent()) {
+    if (currentSession(ws).isPresent() || pendingSession(ws).isPresent()) {
       sendError(ws, "bad-request", "Already in a session.");
       return;
     }
@@ -122,16 +128,82 @@ public class SignalingHandler extends TextWebSocketHandler {
       return;
     }
     Session session = found.get();
-    if (!sessions.addPeer(session, ws)) {
+    if (session.peers().size() >= sessions.maxPeers()) {
       sendError(ws, "full", "This session already has two devices.");
       return;
     }
-    ws.getAttributes().put(SESSION_ATTRIBUTE, session.id());
+    Session.PendingJoin join = new Session.PendingJoin(
+        UUID.randomUUID().toString(), ws, deviceName(node));
+    if (!sessions.addPending(session, join)) {
+      if (session.peers().size() >= sessions.maxPeers()) {
+        sendError(ws, "full", "This session already has two devices.");
+      } else {
+        sendError(ws, "busy", "Too many devices are waiting to join.");
+      }
+      return;
+    }
+    ws.getAttributes().put(PENDING_SESSION_ATTRIBUTE, session.id());
+    ws.getAttributes().put(PENDING_REQUEST_ATTRIBUTE, join.id());
     send(ws, mapper.createObjectNode()
+        .put("type", "join-pending")
+        .put("requestId", join.id())
+        .put("sessionId", session.id())
+        .put("expiresAt", session.expiresAt().toEpochMilli()));
+    broadcast(session, mapper.createObjectNode()
+        .put("type", "join-request")
+        .put("requestId", join.id())
+        .put("name", join.name())
+        .put("expiresAt", session.expiresAt().toEpochMilli()), null);
+  }
+
+  private void handleApprove(WebSocketSession ws, JsonNode node) {
+    Optional<Session> found = currentSession(ws);
+    if (found.isEmpty()) {
+      sendError(ws, "bad-request", "Join a session first.");
+      return;
+    }
+    Session session = found.get();
+    Session.Approval approval = sessions.approve(session, text(node, "requestId"));
+    if (approval == null) {
+      sendError(ws, "bad-request", "No such pending request.");
+      return;
+    }
+    Session.PendingJoin join = approval.join();
+    clearPending(join.socket());
+    if (!approval.accepted()) {
+      sendError(join.socket(), "busy", "Another device was accepted first.");
+      return;
+    }
+    join.socket().getAttributes().put(SESSION_ATTRIBUTE, session.id());
+    send(join.socket(), mapper.createObjectNode()
         .put("type", "joined")
         .put("sessionId", session.id())
         .put("expiresAt", session.expiresAt().toEpochMilli()));
-    broadcast(session, mapper.createObjectNode().put("type", "peer-joined"), ws);
+    for (Session.PendingJoin declined : approval.declined()) {
+      clearPending(declined.socket());
+      sendError(declined.socket(), "busy", "Another device was accepted first.");
+    }
+    broadcast(session, mapper.createObjectNode().put("type", "peer-joined"), join.socket());
+  }
+
+  private void handleDecline(WebSocketSession ws, JsonNode node) {
+    Optional<Session> found = currentSession(ws);
+    if (found.isEmpty()) {
+      sendError(ws, "bad-request", "Join a session first.");
+      return;
+    }
+    Session session = found.get();
+    Optional<Session.PendingJoin> removed = sessions.removePending(session, text(node, "requestId"));
+    if (removed.isEmpty()) {
+      sendError(ws, "bad-request", "No such pending request.");
+      return;
+    }
+    Session.PendingJoin join = removed.get();
+    clearPending(join.socket());
+    sendError(join.socket(), "declined", "The host declined this device.");
+    broadcast(session, mapper.createObjectNode()
+        .put("type", "join-cancelled")
+        .put("requestId", join.id()), null);
   }
 
   private void handleSignal(WebSocketSession ws, JsonNode node) {
@@ -153,11 +225,19 @@ public class SignalingHandler extends TextWebSocketHandler {
   }
 
   private void handleLeave(WebSocketSession ws) {
-    currentSession(ws).ifPresent(session -> {
-      sessions.removePeer(session, ws);
-      ws.getAttributes().remove(SESSION_ATTRIBUTE);
-      broadcast(session, mapper.createObjectNode().put("type", "peer-left"), ws);
-    });
+    Optional<Session> found = currentSession(ws);
+    if (found.isEmpty()) {
+      cancelPending(ws);
+      return;
+    }
+    Session session = found.get();
+    sessions.removePeer(session, ws);
+    ws.getAttributes().remove(SESSION_ATTRIBUTE);
+    if (sessions.get(session.id()).isEmpty()) {
+      releasePending(session, "not-found", "The session ended.");
+      return;
+    }
+    broadcast(session, mapper.createObjectNode().put("type", "peer-left"), ws);
   }
 
   @Override
@@ -165,11 +245,16 @@ public class SignalingHandler extends TextWebSocketHandler {
     connections.release(clientIp(ws));
     Optional<Session> found = currentSession(ws);
     if (found.isEmpty()) {
+      cancelPending(ws);
       return;
     }
     Session session = found.get();
     sessions.removePeer(session, ws);
     ws.getAttributes().remove(SESSION_ATTRIBUTE);
+    if (sessions.get(session.id()).isEmpty()) {
+      releasePending(session, "not-found", "The session ended.");
+      return;
+    }
     broadcast(session, mapper.createObjectNode().put("type", "peer-left"), ws);
   }
 
@@ -182,7 +267,48 @@ public class SignalingHandler extends TextWebSocketHandler {
         peer.getAttributes().remove(SESSION_ATTRIBUTE);
         close(peer, CloseStatus.POLICY_VIOLATION.withReason("session expired"));
       }
+      for (Session.PendingJoin join : session.pendingJoins()) {
+        clearPending(join.socket());
+        sendError(join.socket(), "expired", "Session expired.");
+        close(join.socket(), CloseStatus.POLICY_VIOLATION.withReason("session expired"));
+      }
     }
+  }
+
+  private Optional<String> pendingSession(WebSocketSession ws) {
+    Object id = ws.getAttributes().get(PENDING_SESSION_ATTRIBUTE);
+    return id instanceof String sessionId ? Optional.of(sessionId) : Optional.empty();
+  }
+
+  private void cancelPending(WebSocketSession ws) {
+    Optional<String> sessionId = pendingSession(ws);
+    Object requestId = ws.getAttributes().get(PENDING_REQUEST_ATTRIBUTE);
+    ws.getAttributes().remove(PENDING_SESSION_ATTRIBUTE);
+    ws.getAttributes().remove(PENDING_REQUEST_ATTRIBUTE);
+    if (sessionId.isEmpty() || !(requestId instanceof String request)) {
+      return;
+    }
+    sessions.get(sessionId.get()).ifPresent(session -> {
+      if (sessions.removePending(session, request).isPresent()) {
+        broadcast(session, mapper.createObjectNode()
+            .put("type", "join-cancelled")
+            .put("requestId", request), ws);
+      }
+    });
+  }
+
+  private void releasePending(Session session, String code, String message) {
+    for (Session.PendingJoin join : session.pendingJoins()) {
+      if (sessions.removePending(session, join.id()).isPresent()) {
+        clearPending(join.socket());
+        sendError(join.socket(), code, message);
+      }
+    }
+  }
+
+  private static void clearPending(WebSocketSession ws) {
+    ws.getAttributes().remove(PENDING_SESSION_ATTRIBUTE);
+    ws.getAttributes().remove(PENDING_REQUEST_ATTRIBUTE);
   }
 
   private Optional<Session> currentSession(WebSocketSession ws) {
@@ -201,6 +327,24 @@ public class SignalingHandler extends TextWebSocketHandler {
     String scheme = uri != null && "wss".equals(uri.getScheme()) ? "https" : "http";
     String authority = uri != null && uri.getAuthority() != null ? uri.getAuthority() : "localhost";
     return scheme + "://" + authority;
+  }
+
+  private static String text(JsonNode node, String field) {
+    return node.hasNonNull(field) ? node.get(field).asText() : null;
+  }
+
+  private static String deviceName(JsonNode node) {
+    if (!node.hasNonNull("name")) {
+      return "A device";
+    }
+    String name = node.get("name").asText()
+        .replaceAll("\\p{Cntrl}", " ")
+        .replaceAll("\\s+", " ")
+        .trim();
+    if (name.isEmpty()) {
+      return "A device";
+    }
+    return name.length() <= MAX_DEVICE_NAME ? name : name.substring(0, MAX_DEVICE_NAME);
   }
 
   private void broadcast(Session session, JsonNode message, WebSocketSession except) {

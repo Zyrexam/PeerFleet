@@ -58,7 +58,9 @@ export function createSignaling({ onMessage, onStatus } = {}) {
     connect,
     close,
     create: () => send({ type: 'create' }),
-    join: (sessionId) => send({ type: 'join', sessionId }),
+    join: (sessionId, name) => send({ type: 'join', sessionId, name }),
+    approve: (requestId) => send({ type: 'approve', requestId }),
+    decline: (requestId) => send({ type: 'decline', requestId }),
     signal: (payload) => send({ type: 'signal', payload }),
     leave: () => send({ type: 'leave' }),
   }

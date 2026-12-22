@@ -185,5 +185,5 @@ export function createPeer({ signaling, initiator = false, onState, onRoute } = 
     pc = null
   }
 
-  return { start, handleSignal, close: dispose, channels: () => ({ control, data }) }
+  return { start, handleSignal, close: dispose, channels: () => ({ control, data }), maxMessageSize: () => pc?.sctp?.maxMessageSize ?? null }
 }

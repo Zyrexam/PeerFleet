@@ -16,7 +16,7 @@ const FAQ = [
   },
   {
     q: 'Do I need an account?',
-    a: 'No. A session is a room with a twelve-character code, two peers and a ten-minute lifetime. There is nothing to sign into, nothing to install, and no profile to keep.',
+    a: 'No. A session is a room with a twelve-character code, two peers and a ten-minute lifetime. The device that starts the room accepts each device that asks to join. There is nothing to sign into, nothing to install, and no profile to keep.',
   },
   {
     q: 'What happens when a direct connection fails?',
@@ -31,7 +31,7 @@ const FAQ = [
 const STEPS = [
   {
     title: 'Open and pair',
-    text: 'One device starts a session and shares the link. The other opens it. The room holds two peers for ten minutes.',
+    text: 'One device starts a session and shares the link. The other opens it, and the first device accepts it before pairing. The room holds two peers for ten minutes.',
     concern: 'Pairing',
   },
   {

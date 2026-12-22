@@ -105,18 +105,28 @@ class SignalingHandlerTest {
   }
 
   @Test
-  void joinNotifiesHostAndReturnsJoined() {
+  void joinWaitsForTheHostToApprove() {
     FakeWebSocketSession host = socket("host");
     String id = createSession(host);
     FakeWebSocketSession guest = socket("guest");
 
-    send(guest, "{\"type\":\"join\",\"sessionId\":\"" + id + "\"}");
+    String requestId = join(guest, id);
+
+    JsonNode request = last(host);
+    assertThat(request.get("type").asText()).isEqualTo("join-request");
+    assertThat(request.get("requestId").asText()).isEqualTo(requestId);
+    assertThat(request.get("name").asText()).isEqualTo("A device");
+    assertThat(last(guest).get("type").asText()).isEqualTo("join-pending");
+    assertThat(sessions.get(id).orElseThrow().peers()).hasSize(1);
+
+    approve(host, requestId);
 
     JsonNode joined = last(guest);
     assertThat(joined.get("type").asText()).isEqualTo("joined");
     assertThat(joined.get("sessionId").asText()).isEqualTo(id);
     assertThat(joined.get("expiresAt").asLong()).isEqualTo(NOW.plus(Duration.ofMinutes(10)).toEpochMilli());
     assertThat(last(host).get("type").asText()).isEqualTo("peer-joined");
+    assertThat(sessions.get(id).orElseThrow().peers()).hasSize(2);
   }
 
   @Test
@@ -133,7 +143,7 @@ class SignalingHandlerTest {
     FakeWebSocketSession host = socket("host");
     String id = createSession(host);
     FakeWebSocketSession guest = socket("guest");
-    send(guest, "{\"type\":\"join\",\"sessionId\":\"" + id + "\"}");
+    pair(host, guest, id);
     FakeWebSocketSession third = socket("third");
 
     send(third, "{\"type\":\"join\",\"sessionId\":\"" + id + "\"}");
@@ -147,7 +157,7 @@ class SignalingHandlerTest {
     FakeWebSocketSession host = socket("host");
     String id = createSession(host);
     FakeWebSocketSession guest = socket("guest");
-    send(guest, "{\"type\":\"join\",\"sessionId\":\"" + id + "\"}");
+    join(guest, id);
 
     send(guest, "{\"type\":\"join\",\"sessionId\":\"" + id + "\"}");
 
@@ -159,7 +169,7 @@ class SignalingHandlerTest {
     FakeWebSocketSession host = socket("host");
     String id = createSession(host);
     FakeWebSocketSession guest = socket("guest");
-    send(guest, "{\"type\":\"join\",\"sessionId\":\"" + id + "\"}");
+    pair(host, guest, id);
 
     send(host, "{\"type\":\"signal\",\"payload\":{\"kind\":\"offer\",\"sdp\":\"v=0\"}}");
     JsonNode relayed = last(guest);
@@ -195,15 +205,15 @@ class SignalingHandlerTest {
     FakeWebSocketSession host = socket("host");
     String id = createSession(host);
     FakeWebSocketSession guest = socket("guest");
-    send(guest, "{\"type\":\"join\",\"sessionId\":\"" + id + "\"}");
+    pair(host, guest, id);
 
     send(guest, "{\"type\":\"leave\"}");
 
     assertThat(last(host).get("type").asText()).isEqualTo("peer-left");
     assertThat(guest.getAttributes()).containsOnlyKeys(PeerFleetHandshakeInterceptor.CLIENT_IP);
     FakeWebSocketSession third = socket("third");
-    send(third, "{\"type\":\"join\",\"sessionId\":\"" + id + "\"}");
-    assertThat(last(third).get("type").asText()).isEqualTo("joined");
+    join(third, id);
+    assertThat(last(host).get("type").asText()).isEqualTo("join-request");
   }
 
   @Test
@@ -211,7 +221,7 @@ class SignalingHandlerTest {
     FakeWebSocketSession host = socket("host");
     String id = createSession(host);
     FakeWebSocketSession guest = socket("guest");
-    send(guest, "{\"type\":\"join\",\"sessionId\":\"" + id + "\"}");
+    pair(host, guest, id);
 
     handler.afterConnectionClosed(guest, CloseStatus.NORMAL);
 
@@ -224,7 +234,7 @@ class SignalingHandlerTest {
     FakeWebSocketSession host = socket("host");
     String id = createSession(host);
     FakeWebSocketSession guest = socket("guest");
-    send(guest, "{\"type\":\"join\",\"sessionId\":\"" + id + "\"}");
+    pair(host, guest, id);
     host.failSends();
 
     handler.afterConnectionClosed(guest, CloseStatus.NORMAL);
@@ -285,6 +295,140 @@ class SignalingHandlerTest {
     assertError(second, "full");
   }
 
+  @Test
+  void pendingDeviceCannotSignal() {
+    FakeWebSocketSession host = socket("host");
+    String id = createSession(host);
+    FakeWebSocketSession guest = socket("guest");
+    join(guest, id);
+
+    send(guest, "{\"type\":\"signal\",\"payload\":{}}");
+
+    assertError(guest, "bad-request");
+  }
+
+  @Test
+  void approveUnknownRequestIsBadRequest() {
+    FakeWebSocketSession host = socket("host");
+    createSession(host);
+
+    approve(host, "missing");
+
+    assertError(host, "bad-request");
+  }
+
+  @Test
+  void nonPeerCannotApprove() {
+    FakeWebSocketSession host = socket("host");
+    String id = createSession(host);
+    FakeWebSocketSession guest = socket("guest");
+    String requestId = join(guest, id);
+    FakeWebSocketSession stranger = socket("stranger");
+
+    approve(stranger, requestId);
+
+    assertError(stranger, "bad-request");
+    assertThat(sessions.get(id).orElseThrow().peers()).hasSize(1);
+  }
+
+  @Test
+  void declineTurnsThePendingDeviceAway() {
+    FakeWebSocketSession host = socket("host");
+    String id = createSession(host);
+    FakeWebSocketSession guest = socket("guest");
+    String requestId = join(guest, id);
+
+    send(host, "{\"type\":\"decline\",\"requestId\":\"" + requestId + "\"}");
+
+    assertError(guest, "declined");
+    assertThat(last(host).get("type").asText()).isEqualTo("join-cancelled");
+    assertThat(sessions.get(id).orElseThrow().peers()).hasSize(1);
+    assertThat(sessions.get(id).orElseThrow().pendingJoins()).isEmpty();
+  }
+
+  @Test
+  void pendingDisconnectNotifiesHost() {
+    FakeWebSocketSession host = socket("host");
+    String id = createSession(host);
+    FakeWebSocketSession guest = socket("guest");
+    join(guest, id);
+
+    handler.afterConnectionClosed(guest, CloseStatus.NORMAL);
+
+    assertThat(last(host).get("type").asText()).isEqualTo("join-cancelled");
+    assertThat(sessions.get(id).orElseThrow().pendingJoins()).isEmpty();
+  }
+
+  @Test
+  void hostDisconnectEndsPendingJoin() {
+    FakeWebSocketSession host = socket("host");
+    String id = createSession(host);
+    FakeWebSocketSession guest = socket("guest");
+    join(guest, id);
+
+    handler.afterConnectionClosed(host, CloseStatus.NORMAL);
+
+    assertError(guest, "not-found");
+    assertThat(sessions.get(id)).isEmpty();
+  }
+
+  @Test
+  void hostLeaveEndsPendingJoin() {
+    FakeWebSocketSession host = socket("host");
+    String id = createSession(host);
+    FakeWebSocketSession guest = socket("guest");
+    join(guest, id);
+
+    send(host, "{\"type\":\"leave\"}");
+
+    assertError(guest, "not-found");
+    assertThat(sessions.get(id)).isEmpty();
+  }
+
+  @Test
+  void pendingRequestsAreCapped() {
+    FakeWebSocketSession host = socket("host");
+    String id = createSession(host);
+    for (int i = 0; i < SessionStore.MAX_PENDING_JOINS; i++) {
+      join(socket("guest-" + i), id);
+    }
+    FakeWebSocketSession extra = socket("extra");
+
+    send(extra, "{\"type\":\"join\",\"sessionId\":\"" + id + "\"}");
+
+    assertError(extra, "busy");
+  }
+
+  @Test
+  void approveDeclinesOtherPendingDevices() {
+    FakeWebSocketSession host = socket("host");
+    String id = createSession(host);
+    FakeWebSocketSession first = socket("first");
+    FakeWebSocketSession second = socket("second");
+    String firstRequest = join(first, id);
+    join(second, id);
+
+    approve(host, firstRequest);
+
+    assertThat(last(first).get("type").asText()).isEqualTo("joined");
+    assertError(second, "busy");
+    assertThat(sessions.get(id).orElseThrow().peers()).hasSize(2);
+  }
+
+  @Test
+  void expiredSessionClosesPendingDevice() {
+    FakeWebSocketSession host = socket("host");
+    String id = createSession(host);
+    FakeWebSocketSession guest = socket("guest");
+    join(guest, id);
+    clock.advance(Duration.ofMinutes(11));
+
+    handler.sweepExpired();
+
+    assertError(guest, "expired");
+    assertThat(guest.closeStatus().getCode()).isEqualTo(1008);
+  }
+
   private SignalingHandler handler(SessionStore store, ServerLimits serverLimits, IpRateLimiter rateLimiter) {
     return new SignalingHandler(
         store, mapper, qrCodes, "https://peerfleet.test", serverLimits, connections, rateLimiter);
@@ -299,6 +443,24 @@ class SignalingHandlerTest {
   private String createSession(FakeWebSocketSession ws) {
     send(ws, "{\"type\":\"create\"}");
     return last(ws).get("sessionId").asText();
+  }
+
+  private String join(FakeWebSocketSession guest, String sessionId) {
+    send(guest, "{\"type\":\"join\",\"sessionId\":\"" + sessionId + "\"}");
+    JsonNode pending = last(guest);
+    assertThat(pending.get("type").asText()).isEqualTo("join-pending");
+    return pending.get("requestId").asText();
+  }
+
+  private void approve(FakeWebSocketSession host, String requestId) {
+    send(host, "{\"type\":\"approve\",\"requestId\":\"" + requestId + "\"}");
+  }
+
+  private void pair(FakeWebSocketSession host, FakeWebSocketSession guest, String sessionId) {
+    String requestId = join(guest, sessionId);
+    assertThat(last(host).get("type").asText()).isEqualTo("join-request");
+    approve(host, requestId);
+    assertThat(last(guest).get("type").asText()).isEqualTo("joined");
   }
 
   private void send(FakeWebSocketSession ws, String json) {

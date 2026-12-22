@@ -14,6 +14,8 @@ import org.springframework.web.socket.WebSocketSession;
 
 public class SessionStore {
 
+  static final int MAX_PENDING_JOINS = 4;
+
   private final Duration ttl;
   private final int maxPeers;
   private final int maxSessions;
@@ -67,10 +69,26 @@ public class SessionStore {
   }
 
   public void removePeer(Session session, WebSocketSession peer) {
-    session.peers().remove(peer);
+    session.removePeer(peer);
     if (session.peers().isEmpty()) {
       sessions.remove(session.id(), session);
     }
+  }
+
+  public boolean addPending(Session session, Session.PendingJoin join) {
+    return session.tryAddPending(join, maxPeers, MAX_PENDING_JOINS);
+  }
+
+  public Optional<Session.PendingJoin> removePending(Session session, String requestId) {
+    return session.removePending(requestId);
+  }
+
+  public Session.Approval approve(Session session, String requestId) {
+    Session.Approval approval = session.approve(requestId, maxPeers);
+    if (approval != null && approval.accepted()) {
+      touch(session);
+    }
+    return approval;
   }
 
   public void touch(Session session) {

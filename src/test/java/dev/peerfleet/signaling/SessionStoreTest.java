@@ -189,6 +189,114 @@ class SessionStoreTest {
     assertThat(created.get()).isEqualTo(5);
   }
 
+  @Test
+  void pendingJoinsDoNotTakeAPeerSlot() {
+    Session session = store.create().orElseThrow();
+
+    assertThat(store.addPending(session, pending("r1", "guest"))).isTrue();
+
+    assertThat(session.peers()).isEmpty();
+    assertThat(store.addPeer(session, new FakeWebSocketSession("host"))).isTrue();
+    assertThat(store.addPeer(session, new FakeWebSocketSession("second"))).isTrue();
+  }
+
+  @Test
+  void pendingJoinsAreCapped() {
+    Session session = store.create().orElseThrow();
+
+    for (int i = 0; i < SessionStore.MAX_PENDING_JOINS; i++) {
+      assertThat(store.addPending(session, pending("r" + i, "guest-" + i))).isTrue();
+    }
+
+    assertThat(store.addPending(session, pending("extra", "extra"))).isFalse();
+    assertThat(session.pendingJoins()).hasSize(SessionStore.MAX_PENDING_JOINS);
+  }
+
+  @Test
+  void approveMovesThePendingJoinIntoThePeerSlot() {
+    Session session = store.create().orElseThrow();
+    FakeWebSocketSession guest = new FakeWebSocketSession("guest");
+    store.addPending(session, new Session.PendingJoin("r1", guest, "Chrome"));
+
+    Session.Approval approval = store.approve(session, "r1");
+
+    assertThat(approval.accepted()).isTrue();
+    assertThat(approval.join().socket()).isSameAs(guest);
+    assertThat(session.peers()).containsExactly(guest);
+    assertThat(session.pendingJoins()).isEmpty();
+    assertThat(store.approve(session, "r1")).isNull();
+  }
+
+  @Test
+  void approveWithoutAFreeSlotIsRejected() {
+    Session session = store.create().orElseThrow();
+    store.addPending(session, pending("r1", "guest"));
+    store.addPeer(session, new FakeWebSocketSession("a"));
+    store.addPeer(session, new FakeWebSocketSession("b"));
+
+    Session.Approval approval = store.approve(session, "r1");
+
+    assertThat(approval.accepted()).isFalse();
+    assertThat(session.peers()).hasSize(2);
+    assertThat(session.pendingJoins()).isEmpty();
+  }
+
+  @Test
+  void approveDeclinesEveryOtherPendingJoin() {
+    Session session = store.create().orElseThrow();
+    store.addPending(session, pending("r1", "first"));
+    store.addPending(session, pending("r2", "second"));
+
+    Session.Approval approval = store.approve(session, "r1");
+
+    assertThat(approval.accepted()).isTrue();
+    assertThat(approval.declined()).extracting(Session.PendingJoin::id).containsExactly("r2");
+    assertThat(session.pendingJoins()).isEmpty();
+  }
+
+  @Test
+  void removePendingReturnsAndClearsTheRequest() {
+    Session session = store.create().orElseThrow();
+    store.addPending(session, pending("r1", "guest"));
+
+    assertThat(store.removePending(session, "r1")).isPresent();
+    assertThat(store.removePending(session, "r1")).isEmpty();
+    assertThat(session.pendingJoins()).isEmpty();
+  }
+
+  @Test
+  void concurrentApprovalsFillAtMostOneSlot() throws Exception {
+    int threads = 8;
+    for (int round = 0; round < 3; round++) {
+      Session session = store.create().orElseThrow();
+      store.addPending(session, pending("a" + round, "first"));
+      store.addPending(session, pending("b" + round, "second"));
+      ExecutorQueue queue = new ExecutorQueue(threads);
+      CyclicBarrier start = new CyclicBarrier(threads);
+      AtomicInteger accepted = new AtomicInteger();
+      for (int i = 0; i < threads; i++) {
+        String requestId = i % 2 == 0 ? "a" + round : "b" + round;
+        queue.submit(() -> {
+          try {
+            start.await();
+            Session.Approval approval = store.approve(session, requestId);
+            if (approval != null && approval.accepted()) {
+              accepted.incrementAndGet();
+            }
+          } catch (Exception ignored) {
+          }
+        });
+      }
+      assertThat(queue.awaitCompletion(10, TimeUnit.SECONDS)).isTrue();
+      assertThat(accepted.get()).isEqualTo(1);
+      assertThat(session.peers()).hasSize(1);
+    }
+  }
+
+  private static Session.PendingJoin pending(String id, String name) {
+    return new Session.PendingJoin(id, new FakeWebSocketSession(name), name);
+  }
+
   private static void awaitQuietly(CyclicBarrier barrier) {
     try {
       barrier.await(100, TimeUnit.MILLISECONDS);

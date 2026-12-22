@@ -11,10 +11,10 @@ const K = new Uint32Array([
 
 const rotr = (value, bits) => (value >>> bits) | (value << (32 - bits))
 
-function compress(state, block, words) {
+function compress(state, bytes, offset, words) {
   for (let i = 0; i < 16; i++) {
-    const offset = i * 4
-    words[i] = (block[offset] << 24) | (block[offset + 1] << 16) | (block[offset + 2] << 8) | block[offset + 3]
+    const at = offset + i * 4
+    words[i] = (bytes[at] << 24) | (bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3]
   }
   for (let i = 16; i < 64; i++) {
     const x = words[i - 15]
@@ -81,12 +81,17 @@ export function createSha256() {
     totalBytes += bytes.length
     let offset = 0
     while (offset < bytes.length) {
+      if (blockLength === 0 && bytes.length - offset >= 64) {
+        compress(state, bytes, offset, words)
+        offset += 64
+        continue
+      }
       const take = Math.min(64 - blockLength, bytes.length - offset)
       block.set(bytes.subarray(offset, offset + take), blockLength)
       blockLength += take
       offset += take
       if (blockLength === 64) {
-        compress(state, block, words)
+        compress(state, block, 0, words)
         blockLength = 0
       }
     }
@@ -101,7 +106,7 @@ export function createSha256() {
     block[blockLength++] = 0x80
     if (blockLength > 56) {
       block.fill(0, blockLength)
-      compress(state, block, words)
+      compress(state, block, 0, words)
       blockLength = 0
     }
     block.fill(0, blockLength, 56)
@@ -109,7 +114,7 @@ export function createSha256() {
       block[56 + i] = (bitsHigh >>> (24 - 8 * i)) & 0xff
       block[60 + i] = (bitsLow >>> (24 - 8 * i)) & 0xff
     }
-    compress(state, block, words)
+    compress(state, block, 0, words)
 
     const out = new Uint8Array(32)
     for (let i = 0; i < 8; i++) {
