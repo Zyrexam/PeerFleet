@@ -1,6 +1,7 @@
 import { announce, chip, copyText, escapeHtml, icon } from '../ui.js'
 import { approveJoin, declineJoin, leave, pair, pairingState, retry, subscribe } from '../lib/pairing.js'
 import { getSession, inviteLink, sessionRemaining, takePendingJoin } from '../state.js'
+import { boardStrip } from '../shell.js'
 
 const COPY = {
   waiting: {
@@ -8,8 +9,7 @@ const COPY = {
     lede: 'Share the link or the code. A device that opens it waits here until you accept it, and the room holds two peers for ten minutes.',
     status: ['Waiting for the other device', 'warn'],
     qrState: 'QR pending',
-    qrCaption:
-      'The QR code is issued by the signaling server once the session is connected. Until then, share the link or the code.',
+    qrCaption: 'The QR code is still issuing. Share the invite link or the code.',
   },
   expired: {
     title: 'This session has ended.',
@@ -44,6 +44,23 @@ const STATUS = {
   busy: ['Another device joined', 'danger'],
 }
 
+const BOARD_STATE = {
+  idle: 'NO SESSION',
+  waiting: 'WAITING FOR PASSENGER 2',
+  'waiting-approval': 'WAITING FOR HOST',
+  connecting: 'CONNECTING',
+  connected: 'PAIRED',
+  paired: 'PAIRED · IN TRANSIT',
+  reconnecting: 'RECONNECTING',
+  failed: 'CONNECTION FAILED',
+  offline: 'SERVER OFFLINE',
+  expired: 'SESSION EXPIRED',
+  'pairing-expired': 'PAIRING EXPIRED',
+  full: 'ROOM FULL',
+  declined: 'JOIN DECLINED',
+  busy: 'SEAT TAKEN',
+}
+
 function formatClock(ms) {
   const total = Math.ceil(Math.max(0, ms) / 1000)
   const minutes = String(Math.floor(total / 60)).padStart(2, '0')
@@ -60,6 +77,15 @@ function inviteTarget() {
     return { sessionId: existing.id, role: existing.role === 'guest' ? 'guest' : 'host' }
   }
   return { sessionId: null, role: 'host' }
+}
+
+function flapBoard(main, id, text) {
+  const el = main.querySelector(id)
+  if (!el || el.textContent === text) return
+  el.textContent = text
+  el.classList.remove('is-flapped')
+  void el.offsetWidth
+  el.classList.add('is-flapped')
 }
 
 export function sessionView(variant = 'waiting') {
@@ -101,42 +127,51 @@ export function sessionView(variant = 'waiting') {
       </button>
       <button class="btn btn--ghost" type="button" data-action="share" hidden>Share invite</button>
       <button class="btn btn--ghost" type="button" data-action="retry"${['failed', 'reconnecting', 'offline'].includes(live.status) ? '' : ' hidden'}>Try again</button>
-      <button class="btn btn--ghost" type="button" data-action="cancel">Cancel session</button>
+      <button class="btn btn--quiet" type="button" data-action="cancel">Cancel session</button>
     `
     : `
       <button class="btn btn--primary" type="button" data-action="restart">Start a new session</button>
-      <a class="btn btn--ghost" href="#/">Back to home</a>
+      <a class="btn btn--quiet" href="#/">Back to home</a>
     `
 
   return {
     title: `PeerFleet: ${copy.title.replace(/\.$/, '')}`,
     announce: isOpen ? 'Session waiting for the other device' : copy.status[0],
     html: `
+      ${boardStrip(`
+        <div class="board__cell">
+          <span class="board__label">Route</span>
+          <span class="board__value" id="board-route">${isOpen && live.route ? (live.route === 'relay' ? 'RELAY' : 'DIRECT P2P') : 'STANDBY'}</span>
+        </div>
+      `)}
       <div class="page page--session">
         <div class="container">
           <div class="view-head">
             <h1>${copy.title}</h1>
             <p>${copy.lede}</p>
           </div>
-          <div class="session-grid">
-            <section class="panel" aria-labelledby="session-title">
-              <h2 class="panel__title" id="session-title">Session</h2>
-              <dl class="kv">
-                <div class="kv__row">
-                  <dt>Code</dt>
-                  <dd><span class="code mono" id="session-code">${safeCode}</span></dd>
-                </div>
-                <div class="kv__row">
-                  <dt>Invite link</dt>
-                  <dd><span class="invite mono" id="session-link">${safeLink}</span></dd>
-                </div>
-                <div class="kv__row">
-                  <dt>Time left</dt>
+          <div class="ticket session-ticket">
+            <section class="session-ticket__coupon" aria-labelledby="session-title">
+              <h2 class="visually-hidden" id="session-title">Session</h2>
+              <div class="code-block">
+                <span class="field-label">Session code</span>
+                <span class="code code--gate mono" id="session-code">${safeCode}</span>
+              </div>
+              <div class="link-block">
+                <span class="field-label">Invite link</span>
+                <span class="invite mono" id="session-link">${safeLink}</span>
+              </div>
+              <dl class="session-meta">
+                <div class="session-meta__cell">
+                  <dt><span class="field-label">Window</span></dt>
                   <dd><span class="countdown mono" id="countdown">${formatClock(isOpen || variant === 'full' ? initialLeft : 0)}</span></dd>
                 </div>
-                <div class="kv__row">
-                  <dt>Status</dt>
-                  <dd><span id="session-status">${chip(statusLabel, statusTone)}</span><span class="session__route" id="session-route">${isOpen && live.route ? (live.route === 'relay' ? 'Relay path' : 'Direct path') : ''}</span></dd>
+                <div class="session-meta__cell">
+                  <dt><span class="field-label">Status</span></dt>
+                  <dd class="session-meta__status">
+                    <span id="session-status">${chip(statusLabel, statusTone)}</span>
+                    <span class="session__route" id="session-route">${isOpen && live.route ? (live.route === 'relay' ? 'Relay path' : 'Direct path') : ''}</span>
+                  </dd>
                 </div>
               </dl>
               <div class="join-requests" id="join-requests" aria-live="polite" hidden></div>
@@ -144,7 +179,7 @@ export function sessionView(variant = 'waiting') {
               <p class="session__feedback" id="copy-status" aria-live="polite"></p>
             </section>
 
-            <section class="qr" aria-labelledby="qr-title">
+            <section class="session-ticket__stub" aria-labelledby="qr-title">
               <h2 class="visually-hidden" id="qr-title">Session QR code</h2>
               <div class="qr__slot${live?.status === 'paired' ? ' qr__slot--paired' : isOpen ? '' : ' qr__slot--closed'}" id="qr-slot" role="img" aria-label="${qrLabel}">
                 <span class="qr__tick qr__tick--tl" aria-hidden="true"></span>
@@ -200,6 +235,7 @@ export function sessionView(variant = 'waiting') {
       const shareButton = main.querySelector('[data-action="share"]')
       const canShare = typeof navigator.share === 'function'
       let lastRequestCount = 0
+      let restoreFocus = null
 
       pair(inviteTarget())
 
@@ -221,32 +257,53 @@ export function sessionView(variant = 'waiting') {
           qrSlot?.setAttribute('aria-label', 'QR code for the invite link')
         }
 
-        clock.textContent = formatClock(next.expiresAt ? Math.max(0, next.expiresAt - Date.now()) : 0)
+        const remaining = next.expiresAt ? Math.max(0, next.expiresAt - Date.now()) : 0
+        const clockText = formatClock(remaining)
+        clock.textContent = clockText
+        flapBoard(main, '#board-window', clockText)
 
         const [label, tone] = STATUS[next.status] ?? STATUS.idle
         statusEl.innerHTML = chip(label, tone)
+        flapBoard(main, '#board-state', BOARD_STATE[next.status] ?? 'NOT CONNECTED')
+        flapBoard(main, '#board-seats', next.status === 'paired' ? '2 / 2' : '1 / 2')
+        flapBoard(
+          main,
+          '#board-route',
+          next.route === 'relay' ? 'RELAY' : next.route === 'direct' ? 'DIRECT P2P' : 'STANDBY',
+        )
         routeEl.textContent =
           next.route === 'relay' ? 'Relay path' : next.route === 'direct' ? 'Direct path' : ''
 
         if (requestsEl) {
+          const wasHidden = requestsEl.hidden
           requestsEl.hidden = requests.length === 0
           requestsEl.innerHTML = requests
             .map(
               (request) => `
                 <div class="join-request" data-request-id="${escapeHtml(request.id)}">
                   <div class="join-request__copy">
+                    <p class="field-label">Arriving passenger</p>
                     <p class="join-request__name">${escapeHtml(request.name || 'A device')}</p>
                     <p class="join-request__meta">wants to join this session</p>
                   </div>
                   <div class="join-request__actions">
-                    <button class="btn btn--primary" type="button" data-action="approve">Accept</button>
-                    <button class="btn btn--ghost" type="button" data-action="decline">Decline</button>
+                    <button class="btn btn--accept join-request__decision" type="button" data-action="approve">Accept</button>
+                    <button class="btn btn--decline join-request__decision" type="button" data-action="decline">Decline</button>
                   </div>
                 </div>`,
             )
             .join('')
           if (requests.length > lastRequestCount) {
             announce(requests.length === 1 ? 'A device wants to join' : `${requests.length} devices want to join`)
+            if (wasHidden) {
+              restoreFocus = document.activeElement
+              window.setTimeout(() => {
+                if (alive && !requestsEl.hidden) requestsEl.querySelector('[data-action="approve"]')?.focus()
+              }, 60)
+            }
+          } else if (requests.length === 0 && !wasHidden && restoreFocus instanceof HTMLElement) {
+            restoreFocus.focus({ preventScroll: true })
+            restoreFocus = null
           }
           lastRequestCount = requests.length
         }
@@ -288,6 +345,10 @@ export function sessionView(variant = 'waiting') {
         if (caption && captions[next.status]) caption.textContent = captions[next.status]
         else if (caption && next.role === 'guest' && next.status === 'waiting') {
           caption.textContent = 'Waiting for the host. The host shares the link or shows the QR code.'
+        } else if (caption && next.status === 'waiting') {
+          caption.textContent = next.qrDataUrl
+            ? 'The other device can scan this code, or open the invite link or code you share.'
+            : 'The QR code is still issuing. Share the invite link or the code.'
         }
 
         retryButton?.toggleAttribute('hidden', !['failed', 'reconnecting', 'offline'].includes(next.status))
@@ -338,7 +399,10 @@ export function sessionView(variant = 'waiting') {
 
       const clockTimer = window.setInterval(() => {
         const next = pairingState()
-        clock.textContent = formatClock(next.expiresAt ? Math.max(0, next.expiresAt - Date.now()) : 0)
+        const clockText = formatClock(next.expiresAt ? Math.max(0, next.expiresAt - Date.now()) : 0)
+        clock.textContent = clockText
+        const boardClock = main.querySelector('#board-window')
+        if (boardClock) boardClock.textContent = clockText
       }, 1000)
 
       copyButton?.addEventListener('click', async () => {

@@ -1,5 +1,6 @@
 import { escapeHtml, formatBytes, icon, parseInvite } from '../ui.js'
 import { readStats, setPendingJoin } from '../state.js'
+import { boardStrip } from '../shell.js'
 
 const FAQ = [
   {
@@ -50,18 +51,26 @@ const CLAIMS = [
   {
     title: 'Direct connection',
     text: 'File data travels peer to peer. The signaling server only introduces the two browsers.',
+    proof: 'route',
+    caption: 'Illustrative — how a route is chosen',
+  },
+  {
+    title: 'Nothing moves unapproved',
+    text: 'The receiver sees the offer first: name, size and type. No byte crosses until they accept.',
+    proof: 'offer',
+    caption: 'Illustrative — the offer slip',
+  },
+  {
+    title: 'Verified on arrival',
+    text: 'The receiver compares byte count and SHA-256 against the sender\'s values before it reports success.',
+    proof: 'receipt',
+    caption: 'Illustrative — the verification receipt',
   },
   {
     title: 'Short-lived sessions',
-    text: 'Rooms live in memory, hold at most two peers, and expire after ten minutes.',
-  },
-  {
-    title: 'Encrypted in transit',
-    text: 'The data channel runs over DTLS. Even the relay fallback forwards ciphertext it cannot read.',
-  },
-  {
-    title: 'Files stay between devices',
-    text: 'No cloud bucket, no transfer history, no server-side copy to delete later.',
+    text: 'Rooms live in memory, hold at most two peers, and expire after ten minutes. No bucket, no history, no copy to delete later.',
+    proof: 'waybill',
+    caption: 'Illustrative — what the server holds',
   },
 ]
 
@@ -84,74 +93,90 @@ const SPECS = [
   },
 ]
 
-const CHUNKS = 40
-const SENT = 15
-
-function transferCard() {
-  const stats = readStats()
-  const ticks = Array.from(
-    { length: CHUNKS },
-    (_, index) => `<span class="chunks__tick${index < SENT ? ' is-sent' : ''}"></span>`,
-  ).join('')
-
-  return `
-    <figure class="xfer" aria-labelledby="xfer-title">
-      <figcaption class="xfer__head">
-        <span id="xfer-title">Transfer preview</span>
-        <span class="xfer__state">Connected</span>
-      </figcaption>
-      <p class="xfer__uri mono">peerfleet://session-7KQ2M4X9P1A6</p>
-      <div class="xfer__file">
-        <div class="xfer__file-main">
-          <p class="xfer__name">field-notes.pdf</p>
-          <p class="xfer__meta mono">4.2 MB, SHA-256 pending</p>
-        </div>
-        <p class="xfer__pct mono">38%</p>
+const PROOFS = {
+  route: `
+    <div class="mock mock--route" aria-hidden="true">
+      <div class="mock__row"><span class="mock__label">Signaling</span><span class="mock__tick">introduces only</span></div>
+      <div class="mock__arrow">↓</div>
+      <div class="mock__row mock__row--live"><span class="mock__label">Direct P2P</span><span class="mock__tick">file bytes</span></div>
+      <div class="mock__arrow">else ↓</div>
+      <div class="mock__row"><span class="mock__label">Relay</span><span class="mock__tick">ciphertext only</span></div>
+    </div>
+  `,
+  offer: `
+    <div class="mock mock--offer" aria-hidden="true">
+      <div class="mock__head"><span>Offer slip</span><span>no bytes yet</span></div>
+      <div class="mock__file"><span class="mock__fname">field-notes.pdf</span><span class="mono">4.2 MB</span></div>
+      <div class="mock__actions">
+        <span class="mock__btn mock__btn--accept">Accept file</span>
+        <span class="mock__btn mock__btn--decline">Decline</span>
       </div>
-      <div class="chunks" aria-hidden="true">${ticks}</div>
-      <div class="xfer__rate mono"><span>1.6 MB/s</span><span>ETA 2s</span></div>
-      <dl class="xfer__peers">
-        <div><dt>From</dt><dd>This device</dd></div>
-        <div><dt>To</dt><dd>Other device</dd></div>
-      </dl>
-      <dl class="xfer__specs">
-        <div><dt>Channel</dt><dd class="mono">peerfleet-control, ordered, reliable</dd></div>
-        <div><dt>Route</dt><dd>Direct P2P, relay fallback</dd></div>
-        <div><dt>Encryption</dt><dd>DTLS</dd></div>
-      </dl>
-      <p class="xfer__note">
-        Illustrative values, not a live session. This browser:
-        <span class="mono">${stats.transfers}</span> transfers,
-        <span class="mono">${formatBytes(stats.bytes)}</span> verified.
-      </p>
-    </figure>
-  `
+    </div>
+  `,
+  receipt: `
+    <div class="mock mock--receipt" aria-hidden="true">
+      <div class="mock__head"><span>Receipt</span><span>receiver-side</span></div>
+      <div class="mock__check"><span class="mock__label">Size</span><span class="mono">4,404,016 B</span><span class="mock__match">match</span></div>
+      <div class="mock__check"><span class="mock__label">SHA-256</span><span class="mono">a1b2…c94f</span><span class="mock__match">match</span></div>
+      <span class="mock__stamp">Verified</span>
+    </div>
+  `,
+  waybill: `
+    <div class="mock mock--waybill" aria-hidden="true">
+      <div class="mock__head"><span>Server waybill</span><span>signaling service</span></div>
+      <div class="mock__check"><span class="mock__label">Carries</span><span class="mono">session + SDP</span></div>
+      <div class="mock__check"><span class="mock__label">File bytes</span><span class="mono">0</span></div>
+      <div class="mock__check"><span class="mock__label">Stored after</span><span class="mono">nothing</span></div>
+    </div>
+  `,
+}
+
+function board() {
+  const stats = readStats()
+  return boardStrip(`
+    <div class="board__cell">
+      <span class="board__label">This browser</span>
+      <span class="board__value mono">${stats.transfers} transfers · ${formatBytes(stats.bytes)} verified</span>
+    </div>
+  `)
 }
 
 export function homeView() {
+  const stats = readStats()
+
   const steps = STEPS.map(
-    (step) => `
-      <li class="step">
-        <h3>${step.title}</h3>
-        <p>${step.text}</p>
-        <p class="step__concern">${step.concern}</p>
+    (step, index) => `
+      <li class="leg">
+        <span class="leg__no mono" aria-hidden="true">0${index + 1}</span>
+        <div class="leg__body">
+          <h3>${step.title}</h3>
+          <p>${step.text}</p>
+        </div>
+        <span class="leg__tag">${step.concern}</span>
       </li>
     `,
   ).join('')
 
   const claims = CLAIMS.map(
     (claim) => `
-      <li class="claim">
-        <h3>${claim.title}</h3>
-        <p>${claim.text}</p>
+      <li class="proof">
+        <div class="proof__copy">
+          <h3>${claim.title}</h3>
+          <p>${claim.text}</p>
+        </div>
+        <figure class="proof__figure">
+          ${PROOFS[claim.proof]}
+          <figcaption class="proof__cap">${claim.caption}</figcaption>
+        </figure>
       </li>
     `,
   ).join('')
 
   const specs = SPECS.map(
     (spec) => `
-      <div class="spec-row">
+      <div class="waybill__row">
         <dt>${spec.term}</dt>
+        <span class="leader" aria-hidden="true"></span>
         <dd>${spec.text}</dd>
       </div>
     `,
@@ -177,36 +202,59 @@ export function homeView() {
     title: 'PeerFleet: send files straight between browsers',
     announce: 'PeerFleet home',
     html: `
-      <section class="hero">
-        <div class="container hero__grid">
-          <div class="hero__copy">
-            <h1>Send files straight between browsers.</h1>
-            <p class="hero__lede">
-              Pair two devices with a link, approve the file, and let it travel
-              encrypted and direct.
-            </p>
-            <div class="hero__actions">
-              <a class="btn btn--primary btn--lg" href="#/session">Start a transfer</a>
+      ${board()}
+
+      <section class="desk" aria-labelledby="desk-title">
+        <div class="container">
+          <div class="ticket desk__ticket">
+            <div class="desk__coupon">
+              <h1 id="desk-title">Send files straight between browsers.</h1>
+              <p class="desk__lede">
+                Pair two devices with a link, approve the file, and let it travel
+                encrypted and direct.
+              </p>
+              <div class="desk__actions">
+                <a class="btn btn--primary btn--lg" href="#/session">Start a session</a>
+                <p class="desk__note">
+                  No byte moves before the receiver approves. Size and SHA-256 are
+                  checked on arrival.
+                </p>
+              </div>
+              <dl class="desk__fields">
+                <div class="desk__field"><dt>Seats</dt><dd>2 peers</dd></div>
+                <div class="desk__field"><dt>Window</dt><dd>10 minutes</dd></div>
+                <div class="desk__field"><dt>Fare</dt><dd>0 — no account</dd></div>
+                <div class="desk__field"><dt>Route</dt><dd>Direct, relay fallback</dd></div>
+              </dl>
+            </div>
+            <div class="desk__stub">
               <form class="join" id="join-form" novalidate>
+                <span class="field-label">Passenger two — hold an invite?</span>
                 <label class="visually-hidden" for="invite">Invite link or session code</label>
-                <div class="join__row">
-                  <input
-                    id="invite"
-                    name="invite"
-                    type="text"
-                    autocomplete="off"
-                    autocapitalize="off"
-                    spellcheck="false"
-                    placeholder="Paste an invite link or code"
-                    aria-describedby="invite-error"
-                  />
-                  <button class="btn btn--secondary" type="submit">Join</button>
-                </div>
+                <input
+                  id="invite"
+                  name="invite"
+                  type="text"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  placeholder="PASTE LINK OR 12-CODE"
+                  aria-describedby="invite-error"
+                />
+                <button class="btn btn--secondary join__go" type="submit">Join session</button>
                 <p class="join__error" id="invite-error" aria-live="polite" hidden></p>
+                <p class="join__hint">
+                  Open the link the other device shared, or type its twelve-character
+                  code.
+                </p>
               </form>
+              <div class="join__aside">
+                <span class="field-label">Travelling alone?</span>
+                <p>Start a session on this device and share the code.</p>
+                <a class="btn btn--quiet" href="#/session">Start a session →</a>
+              </div>
             </div>
           </div>
-          ${transferCard()}
         </div>
       </section>
 
@@ -216,61 +264,77 @@ export function homeView() {
             <h2 id="how-title">Three steps, then the file moves.</h2>
             <p>No queue and no upload step. The receiver decides before anything is sent.</p>
           </div>
-          <ol class="steps">${steps}</ol>
+          <ol class="itinerary">${steps}</ol>
         </div>
       </section>
 
       <section class="section" id="privacy" aria-labelledby="privacy-title">
         <div class="container">
           <div class="section__head">
-            <h2 id="privacy-title">Privacy is the architecture.</h2>
+            <h2 id="privacy-title">The server introduces. It never carries.</h2>
             <p>There is no server-side copy because there is no server-side step.</p>
           </div>
-          <ul class="claims">${claims}</ul>
+          <ul class="proofs">${claims}</ul>
         </div>
       </section>
 
       <section class="section" id="under-the-hood" aria-labelledby="hood-title">
         <div class="container">
           <div class="section__head">
-            <h2 id="hood-title">Under the hood.</h2>
+            <h2 id="hood-title">What carries the file.</h2>
             <p>The parts that make the claims above hold.</p>
           </div>
-          <dl class="specs-list">${specs}</dl>
+          <dl class="waybill">${specs}</dl>
         </div>
       </section>
 
-      <section class="section" id="runs" aria-labelledby="runs-title">
-        <div class="container runs">
-          <h2 id="runs-title">Runs in the browser you already have.</h2>
-          <p>
-            Chrome, Edge, Firefox and Safari, on desktop and Android. iOS Safari
-            is best effort: the system can suspend a background tab and interrupt
-            the connection.
-          </p>
-          <p class="runs__note">No installer, no account, no app store.</p>
+      <section class="section runs" id="runs" aria-labelledby="runs-title">
+        <div class="container runs__inner">
+          <div class="runs__copy">
+            <h2 id="runs-title">Runs in the browser you already have.</h2>
+            <p>
+              Chrome, Edge, Firefox and Safari, on desktop and Android. iOS Safari
+              is best effort: the system can suspend a background tab and interrupt
+              the connection.
+            </p>
+            <p class="runs__note">No installer, no account, no app store.</p>
+          </div>
+          <ul class="runs__list" aria-label="Supported browsers">
+            <li class="runs__tag">Chrome</li>
+            <li class="runs__tag">Edge</li>
+            <li class="runs__tag">Firefox</li>
+            <li class="runs__tag">Safari</li>
+          </ul>
         </div>
       </section>
 
       <section class="section" id="faq" aria-labelledby="faq-title">
-        <div class="container">
-          <div class="faq">
-            <div class="faq__intro">
-              <h2 id="faq-title">Questions worth asking.</h2>
-              <p>Short answers, no fine print.</p>
-            </div>
-            <div class="faq__list">${faq}</div>
+        <div class="container faq">
+          <div class="faq__intro">
+            <h2 id="faq-title">Questions worth asking.</h2>
+            <p>Short answers, no fine print.</p>
           </div>
+          <div class="faq__list">${faq}</div>
         </div>
       </section>
 
       <section class="closing">
-        <div class="container closing__inner">
-          <div>
-            <h2>Ready to drop?</h2>
-            <p>Start a session, share one link, and send the file the short way.</p>
+        <div class="container">
+          <div class="ticket closing__stub">
+            <div class="closing__body">
+              <h2>Ready to drop?</h2>
+              <p>Start a session, share one link, and send the file the short way.</p>
+              <a class="btn btn--primary btn--lg" href="#/session">Start a transfer</a>
+            </div>
+            <div class="closing__side">
+              <div class="closing__stat">
+                <span class="field-label">This browser</span>
+                <p class="mono">${stats.transfers} transfers · ${formatBytes(stats.bytes)} verified</p>
+              </div>
+              <div class="barcode" aria-hidden="true"></div>
+              <p class="closing__code mono" aria-hidden="true">PF-DEPARTURE · DIRECT FIRST · VERIFIED ON ARRIVAL</p>
+            </div>
           </div>
-          <a class="btn btn--primary btn--lg" href="#/session">Start a transfer</a>
         </div>
       </section>
     `,

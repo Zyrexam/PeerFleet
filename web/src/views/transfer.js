@@ -63,7 +63,7 @@ function barValues(pairing = pairingState()) {
   }
 }
 
-function connectionBar() {
+function manifestBar() {
   const bar = barValues()
   return `
     <div class="connbar" role="group" aria-label="Connection details">
@@ -99,8 +99,8 @@ function progressBlock(state, label) {
   const pct = Math.min(100, Math.round((state.sent / total) * 100))
   return `
     <div class="progressblock">
-      <div class="progressblock__top">
-        <label class="visually-hidden" for="progress">${escapeHtml(label)}</label>
+      <label class="visually-hidden" for="progress">${escapeHtml(label)}</label>
+      <div class="progressblock__scale" aria-hidden="true">
         <span class="mono" id="pct">${pct}%</span>
         <span class="mono" id="sent">${formatBytes(state.sent)} of ${formatBytes(state.total)}</span>
       </div>
@@ -111,10 +111,6 @@ function progressBlock(state, label) {
       </div>
     </div>
   `
-}
-
-function fineprint(text) {
-  return `<p class="fineprint transfer-panel__fine">${text}</p>`
 }
 
 const MEMORY_SAVE_WARN_BYTES = 512 * 1024 * 1024
@@ -161,7 +157,8 @@ function panelFor(state) {
       `
     case 'incoming':
       return `
-        <section class="transfer-panel" aria-label="Transfer details">
+        <section class="transfer-panel transfer-panel--slip" aria-label="Transfer details">
+          <p class="field-label">Offer slip · nothing has moved</p>
           <div class="offer">
             <span class="offer__icon">${icon('file', 22)}</span>
             <div class="offer__body">
@@ -171,15 +168,16 @@ function panelFor(state) {
           </div>
           <p class="offer__note">No bytes move until you accept. Declining tells the sender the offer was turned down.</p>
           ${memorySaveWarning(state.offer.size)}
-          <div class="actions">
-            <button class="btn btn--primary" type="button" data-action="accept">Accept file</button>
-            <button class="btn btn--ghost" type="button" data-action="decline">Decline</button>
+          <div class="actions actions--decision">
+            <button class="btn btn--accept" type="button" data-action="accept">Accept file</button>
+            <button class="btn btn--decline" type="button" data-action="decline">Decline</button>
           </div>
         </section>
       `
     case 'sending':
       return `
         <section class="transfer-panel" aria-label="Transfer details">
+          <span class="field-label">Outgoing consignment</span>
           ${fileLine(state.offer)}
           ${progressBlock(state, `Sending ${state.offer.name}`)}
           <div class="actions">
@@ -190,6 +188,7 @@ function panelFor(state) {
     case 'receiving':
       return `
         <section class="transfer-panel" aria-label="Transfer details">
+          <span class="field-label">Incoming consignment</span>
           ${fileLine(state.offer)}
           ${progressBlock(state, `Receiving ${state.offer.name}`)}
           ${memoryReceivingWarning(state)}
@@ -217,7 +216,11 @@ function panelFor(state) {
       `
     case 'verified':
       return `
-        <section class="transfer-panel" aria-label="Transfer details">
+        <section class="transfer-panel transfer-panel--receipt" aria-label="Transfer details">
+          <div class="receipt__head">
+            <span class="field-label">Receipt · receiver copy</span>
+            <span class="stamp stamp--valid" aria-hidden="true">Verified</span>
+          </div>
           ${fileLine(state.offer)}
           <dl class="result">
             <div class="result__row">
@@ -249,8 +252,13 @@ function panelFor(state) {
       `
     case 'done':
       return `
-        <section class="transfer-panel" aria-label="Transfer details">
+        <section class="transfer-panel transfer-panel--receipt" aria-label="Transfer details">
+          <div class="receipt__head">
+            <span class="field-label">Receipt · sender copy</span>
+            <span class="stamp stamp--valid" aria-hidden="true">Delivered</span>
+          </div>
           ${fileLine(state.offer)}
+          <p class="state-line">${icon('check', 16)}<span>The other device confirmed size and SHA-256.</span></p>
           <dl class="result">${speedRows(state)}</dl>
           <div class="actions">
             <button class="btn btn--primary" type="button" data-action="reset">Send another file</button>
@@ -262,17 +270,21 @@ function panelFor(state) {
     case 'cancelled':
     case 'disconnected':
       return `
-        <section class="transfer-panel" aria-label="Transfer details">
+        <section class="transfer-panel transfer-panel--void" aria-label="Transfer details">
+          <div class="receipt__head">
+            <span class="field-label">Transfer stopped</span>
+            <span class="stamp stamp--void" aria-hidden="true">${state.phase === 'declined' ? 'Declined' : 'Void'}</span>
+          </div>
           <p class="state-lede">${escapeHtml(reasonText(state))}</p>
           <div class="actions">
             <button class="btn btn--primary" type="button" data-action="reset">Start over</button>
-            <a class="btn btn--ghost" href="#/">Back to home</a>
+            <a class="btn btn--quiet" href="#/">Back to home</a>
           </div>
         </section>
       `
     case 'unsupported':
       return `
-        <section class="transfer-panel" aria-label="Transfer details">
+        <section class="transfer-panel transfer-panel--void" aria-label="Transfer details">
           <p class="statusline statusline--danger">${icon('alert', 18)}<span>Protocol version not supported</span></p>
           <p class="state-lede">One of the two browsers runs an older PeerFleet build. Update both and pair again.</p>
           <div class="actions">
@@ -399,7 +411,7 @@ export function transferView() {
             <h1 id="transfer-title">${h1}</h1>
             <p id="transfer-lede">${lede}</p>
           </div>
-          ${connectionBar()}
+          ${manifestBar()}
           <div id="transfer-panel" tabindex="-1">${panelFor(state)}</div>
         </div>
       </div>

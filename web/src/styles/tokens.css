@@ -1,8 +1,9 @@
 @font-face {
-  font-family: "Albert Sans";
-  src: url("/fonts/albert-sans-latin-ext.woff2") format("woff2");
+  font-family: "Archivo";
+  src: url("/fonts/archivo-var-latin-ext.woff2") format("woff2");
   font-style: normal;
   font-weight: 100 900;
+  font-stretch: 62% 125%;
   font-display: swap;
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
     U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
@@ -10,10 +11,77 @@
 }
 
 @font-face {
-  font-family: "Albert Sans";
-  src: url("/fonts/albert-sans-latin.woff2") format("woff2");
+  font-family: "Archivo";
+  src: url("/fonts/archivo-var-latin.woff2") format("woff2");
   font-style: normal;
   font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/plex-mono-400-latin-ext.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/plex-mono-400-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/plex-mono-500-latin-ext.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/plex-mono-500-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/plex-mono-600-latin-ext.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+    U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/plex-mono-600-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 600;
   font-display: swap;
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
     U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
@@ -21,56 +89,44 @@
 }
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
-  --canvas: #0d1929;
-  --canvas-lit: #14243a;
-  --surface: #122136;
-  --surface-2: #0a1422;
-  --line: rgba(255, 255, 255, 0.1);
-  --line-strong: rgba(255, 255, 255, 0.26);
+  --stock: #f3eee3;
+  --stock-lit: #f7f3ea;
+  --ticket: #fbf8f1;
+  --stub: #eae3d3;
+  --board: #16171b;
+  --board-lift: #22242a;
+  --board-line: #34363d;
 
-  --text: #e9eff7;
-  --muted: #9fb0c6;
-  --faint: #8a9cb4;
+  --ink: #191a1e;
+  --ink-soft: #45413a;
+  --ink-mute: #57524a;
+  --ink-board: #f3eee3;
+  --ink-board-dim: #a49b8a;
 
-  --accent: #f2c94c;
-  --accent-hover: #f7d668;
-  --accent-ink: #1a1405;
-  --accent-dim: rgba(242, 201, 76, 0.14);
-  --accent-bright: #f6d45f;
-  --accent-solid: #f2c94c;
-  --accent-solid-hover: #f7d668;
+  --line: #cfc6b1;
+  --line-strong: #a89e88;
 
-  --instrument: #13243b;
-  --instrument-deep: #0a1524;
-  --instrument-raised: #22385a;
-  --instrument-text: #eaf1f9;
-  --instrument-muted: #9fb0c6;
-  --instrument-rule: rgba(255, 255, 255, 0.1);
+  --stamp: #c43d2e;
+  --stamp-deep: #a22f22;
+  --stamp-wash: rgba(196, 61, 46, 0.09);
+  --valid: #2e5e4e;
+  --valid-deep: #24493c;
+  --valid-wash: rgba(46, 94, 78, 0.1);
+  --caution: #8a5a12;
 
-  --danger: #ff8f7e;
-  --warn: #f0b45a;
-  --ok: #6fdcb0;
+  --sans: "Archivo", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
 
-  --sans: "Albert Sans", "Segoe UI", system-ui, sans-serif;
-  --mono: "Cascadia Code", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --container: 1140px;
+  --gutter: clamp(16px, 4vw, 28px);
+  --section: clamp(56px, 7vw, 104px);
 
-  --container: 1120px;
-  --gutter: 24px;
-  --section: clamp(80px, 10vw, 140px);
+  --radius: 3px;
+  --radius-ticket: 5px;
 
-  --radius-card: 8px;
-  --radius-control: 8px;
-  --radius-input: 6px;
-  --radius-pill: 999px;
-
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --fast: 140ms;
-  --settle: 220ms;
-
-  --lift-1: 4px 5px 12px -6px rgba(10, 16, 20, 0.45), 0 1px 2px rgba(10, 16, 20, 0.2);
-  --lift-2: 12px 10px 18px -8px rgba(10, 16, 20, 0.5), 0 1px 2px rgba(10, 16, 20, 0.2);
-  --edge-stock: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -1px 0 rgba(0, 0, 0, 0.18),
-    0 0 0 0.5px rgba(0, 0, 0, 0.25);
+  --settle: 240ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
